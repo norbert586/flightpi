@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlightPi</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Demo bar: only shown while the page runs on dummy data -->
+<div id="demo-bar" hidden>
+  <label for="demo-state">Demo data. Show:</label>
+  <select id="demo-state">
+    <option value="ok">Everything working</option>
+    <option value="limit">Flight data not answering</option>
+    <option value="setup">WiFi setup mode</option>
+  </select>
+</div>
+
+<header>
+  <h1>FlightPi</h1>
+  <p id="summary" role="status">Loading…</p>
+</header>
+
+<nav aria-label="Pages">
+  <a href="#status">Status</a>
+  <a href="#wifi">WiFi</a>
+  <a href="#settings">Settings</a>
+  <a href="#tools">Tools</a>
+</nav>
+
+<main>
+  <section id="page-status" hidden>
+    <h2>Status</h2>
+    <dl id="status-list"></dl>
+    <button type="button" id="refresh">Refresh</button>
+  </section>
+
+  <section id="page-wifi" hidden>
+    <h2>WiFi</h2>
+    <p id="wifi-current"></p>
+    <h3>Networks in range</h3>
+    <ul id="wifi-list"></ul>
+    <button type="button" id="scan">Scan again</button>
+    <p class="note">This Pi only sees 2.4 GHz networks.</p>
+    <h3>Saved networks</h3>
+    <ul id="wifi-saved"></ul>
+  </section>
+
+  <section id="page-settings" hidden>
+    <h2>Settings</h2>
+    <form id="settings-form">
+      <label for="brightness">Screen brightness: <output id="brightness-out" for="brightness"></output></label>
+      <input type="range" id="brightness" min="10" max="100" step="5">
+      <label for="lat">Latitude</label>
+      <input id="lat" type="number" min="-90" max="90" step="any" required>
+      <label for="lon">Longitude</label>
+      <input id="lon" type="number" min="-180" max="180" step="any" required>
+      <p class="note">FlightPi looks for planes around this spot.</p>
+      <button type="submit">Save settings</button>
+    </form>
+  </section>
+
+  <section id="page-tools" hidden>
+    <h2>Tools</h2>
+    <h3>Debug report</h3>
+    <p class="note">Collects recent logs and Pi health into one file. WiFi passwords and your location are left out.</p>
+    <button type="button" id="make-report">Create report</button>
+    <div id="report" hidden>
+      <pre id="report-text" tabindex="0" aria-label="Debug report"></pre>
+      <a id="report-save" class="button" download="flightpi-report.txt">Download report</a>
+    </div>
+    <h3>Controls</h3>
+    <button type="button" data-action="restart">Restart FlightPi</button>
+    <button type="button" data-action="update">Update to latest version</button>
+    <button type="button" data-action="rollback">Go back to last working version</button>
+  </section>
+</main>
+
+<p id="message" role="status" aria-live="polite" hidden></p>
+
+<!-- One dialog, reused for the PIN, WiFi passwords and "are you sure" -->
+<dialog id="ask">
+  <form id="ask-form">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <div id="ask-field">
+      <label for="ask-input" id="ask-label"></label>
+      <input id="ask-input" autocomplete="off">
+      <p id="ask-error" class="error" role="alert"></p>
+    </div>
+    <button type="submit" id="ask-ok"></button>
+    <button type="button" id="ask-cancel">Cancel</button>
+  </form>
+</dialog>
+
+<script src="demo-api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
