@@ -64,3 +64,5 @@ pre {
 
 dialog { width: min(24rem, calc(100vw - 2rem)); border: 1px solid GrayText; }
 dialog h2 { margin-top: 0; }
+
+footer { margin-top: 2.5rem; }
