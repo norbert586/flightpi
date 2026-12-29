@@ -13,6 +13,7 @@ STATE=/var/lib/flightpi
 say() { printf '\n== %s\n' "$*"; }
 stop() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
 as_flightpi() { runuser -u flightpi -- "$@"; }
+works() { (cd "$1" 2>/dev/null && as_flightpi env PYTHONDONTWRITEBYTECODE=1 python3 -m pibase --check >/dev/null 2>&1); }
 
 main() {
   [ "$(id -u)" = 0 ] || stop "run this with sudo."
@@ -50,12 +51,12 @@ main() {
   as_flightpi git -C "$ROOT/repo" fetch -q --depth 1 origin "$BRANCH"
   commit="$(as_flightpi git -C "$ROOT/repo" rev-parse FETCH_HEAD)"
   release="$ROOT/releases/$commit"
-  if [ ! -e "$release" ]; then
+  if ! works "$release"; then  # not here yet, or damaged
     rm -rf "$release.part"
     as_flightpi mkdir "$release.part"
     as_flightpi git -C "$ROOT/repo" archive "$commit" | as_flightpi tar -x -C "$release.part"
-    (cd "$release.part" && as_flightpi env PYTHONDONTWRITEBYTECODE=1 python3 -m pibase --check >/dev/null) ||
-      stop "this version failed its own check. Nothing was changed."
+    works "$release.part" || stop "this version failed its own check. Nothing was changed."
+    rm -rf "$release"
     as_flightpi mv "$release.part" "$release"
   fi
 
