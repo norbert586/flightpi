@@ -1,7 +1,7 @@
 # FlightPi
 
-A desk instrument that shows the planes around you. It scans the sky on a scope, locks onto the
-closest plane, and draws it as a turning wireframe with its height, speed and route.
+A desk instrument that shows the planes around you. It lists them beside a scope, picks the closest
+one, and shows it as a line drawing with its height, speed and route, like an old terminal.
 
 Runs on a Raspberry Pi Zero 2 W with a Waveshare 2 inch LCD.
 
@@ -22,7 +22,7 @@ by itself from then on. Running it again is safe and repairs a broken install.
 - **Updates:** tap Update on the Tools page. A version that keeps crashing is undone automatically.
 - **Something's wrong:** get the debug report from the Tools page.
 
-The compass arrow at the screen's edge is right when the top of the device faces north.
+The small light at the screen's edge points at the plane. It is right when the top of the device faces north.
 
 ## How it's laid out
 
@@ -46,11 +46,11 @@ The compass arrow at the screen's edge is right when the top of the device faces
     python3 -m pytest
     python3 -m pibase --fake-screen screen.png --state /tmp/flightpi --port 8080
 
-The last line runs the real thing and keeps saving the screen to `screen.png`. It needs the B612 font
-(`fonts-b612` on Debian).
+The last line runs the real thing and keeps saving the screen to `screen.png`. Everything
+that moves is listed at the top of `apps/flights/screens.py`.
 
 ## Thanks
 
 Flight data: [adsb.fi](https://adsb.fi) and [adsb.lol](https://adsb.lol), for personal use.
 Routes: [adsbdb](https://www.adsbdb.com). Airports: [OurAirports](https://ourairports.com/data/).
-Lettering: B612 by Airbus.
+Lettering: Terminus Font (`pibase/fonts/LICENSE.txt`).

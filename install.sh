@@ -24,7 +24,7 @@ main() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq git python3-flask python3-waitress python3-pil python3-numpy python3-requests \
-    python3-cairo python3-qrcode python3-spidev python3-gpiozero python3-lgpio fonts-b612 curl dnsmasq-base polkitd
+    python3-cairo python3-qrcode python3-spidev python3-gpiozero python3-lgpio curl dnsmasq-base polkitd
 
   if command -v raspi-config >/dev/null; then
     say "Turning on the screen connection"

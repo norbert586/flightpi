@@ -119,13 +119,13 @@ def test_history_counts_a_visit_once(tmp_path):
     info = {"model": "", "airline": "", "owner": "", "from": None, "to": None}
     now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc)
     assert h.add(plane, info, now) and not h.add(plane, info, now + timedelta(minutes=19))
-    assert h.add(plane, info, now + timedelta(minutes=60)) and h.last()["name"] == "X1"
+    assert h.add(plane, info, now + timedelta(minutes=60)) and h.recent(1)[0]["name"] == "X1"
     assert h.visits("A") == 2 and h.visits("B") == 0
 
 
 def test_damaged_history_starts_over(tmp_path):
     (tmp_path / "h.db").write_bytes(os.urandom(8192))
-    assert History(tmp_path / "h.db").last() is None
+    assert History(tmp_path / "h.db").recent() == []
     assert (tmp_path / "h.db.damaged").exists()
 
 
@@ -147,12 +147,13 @@ def plane(**k):
 
 
 INFO = {"model": "", "owner": "", "airline": "", "from": None, "to": None, "done": None, "togo": None, "seen": 1}
+PANEL = {"clock": "22:41:07", "rx": .1, "next": .5, "net": True, "data": True, "changed": {"miles", "altitude_ft"}}
 
 
 @pytest.mark.parametrize("code", [*planes.TYPES, "ZZZZ", ""])
 def test_every_type_draws(code):
     for t in (.3, 9):
-        assert screens.contact(plane(type=code), INFO, t).size == (320, 240)
+        assert screens.contact(plane(type=code), INFO, t, PANEL).size == (320, 240)
 
 
 @pytest.mark.parametrize("category", ["", "A1", "A7", "B4", "C1"])
@@ -166,11 +167,16 @@ def test_screens_cope_with_missing_and_odd_values():
     route = {**INFO, "from": {"code": "MMMX", "city": "A" * 60}, "to": {"code": "X", "city": ""}, "done": 1.0, "togo": 0}
     for p in (empty, low):
         for info in (INFO, route):
-            screens.contact(p, info, 8, "22:41", "A long warning " * 9)
-            screens.contact(p, info, 0)
-    screens.scope([empty, low] * 20, 4, fields_near(42.7, -83), "", 3, "22:41", "w" * 99)
+            screens.contact(p, info, 8, PANEL, [low, empty], "A long warning " * 9)
+            screens.contact(p, info, 0, {**PANEL, "clock": "", "next": None, "net": False, "data": False})
+            screens.contact(p, info, 20, PANEL, [low])
+    screens.scope([empty, low] * 20, 4, fields_near(42.7, -83), PANEL, "", 3, "w" * 99)
+    screens.scope([], 4, (), PANEL)
+    screens.quiet(3, PANEL, "x" * 99, [("W" * 12, "22:41")] * 20)
+    screens.quiet(3, {**PANEL, "clock": ""}, "x")
+    screens.fault(3, PANEL, "T" * 60, "words " * 60, [("LABEL", "V" * 60)] * 4, "10.0.0.1")
     for bearing in range(0, 360, 15):
-        screens.scope([plane(bearing=bearing, miles=40)], 1, (), "A", 3)
+        screens.scope([plane(bearing=bearing, miles=40)], 1, (), PANEL, "A", 3)
 
 
 def test_airports_near():
@@ -209,13 +215,13 @@ def test_app_from_nothing_to_a_plane_to_trouble(app, services, monkeypatch):
     assert app.status(True)["ok"] and app.status(True)["lastPlane"] == "DAL1234"
     services.mode = services.backup_mode = "limit"
     app._update(42.217, -83.355, 50)
-    assert show()[0] == "contact" and "429" in show()[1][4]  # still up, with a warning
+    assert show()[0] == "contact" and "429" in show()[1][5]  # still up, with a warning
     app._seen_at -= 100
     assert show()[0] == "fault" and "429" in show()[1][3]
     services.mode, services.planes = "ok", []
     app._update(42.217, -83.355, 50)
     assert show()[0] == "quiet"
-    assert "DAL1234 DTW-LAX" in seen[-1][1][4]
+    assert seen[-1][1][3][0][0] == "DAL1234"
 
 
 def test_the_same_plane_keeps_its_place_in_the_cycle(app):
@@ -223,3 +229,23 @@ def test_the_same_plane_keeps_its_place_in_the_cycle(app):
     since = app._showing[2]
     app._update(42.217, -83.355, 50)
     assert app._showing[2] == since and len(app._trails["A4B1C2"]) == 2
+
+
+def test_motion_is_small():
+    """Once a screen has settled, only little things may move: no spinning, no sweeping."""
+    from PIL import ImageChops
+    calm = {**PANEL, "rx": 5, "changed": ()}
+    route = {**INFO, "from": {"code": "AMS", "city": "Amsterdam"}, "to": {"code": "ORD", "city": "Chicago"}, "done": .9, "togo": 244}
+    for show in (lambda t: screens.contact(plane(climb=900), route, t, calm), lambda t: screens.quiet(t, calm, "SKY CLEAR"),
+                 lambda t: screens.scope([plane(), plane(hex="B", bearing=90)], t, (), calm, "A", t)):
+        frames = [show(5 + i / 8) for i in range(40)]
+        for a, b in zip(frames, frames[1:], strict=False):
+            changed = sum(ImageChops.difference(a, b).convert("L").point(lambda v: v > 8 and 255).histogram()[255:])
+            assert changed < 320 * 240 * .02
+
+
+def test_letters_the_font_lacks_still_print():
+    from pibase.ink import Pen
+    p = Pen()
+    p.put(0, 0, "Ștefan Łódź 東京 🛩")
+    assert p.image().getbbox()

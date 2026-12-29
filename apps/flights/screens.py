@@ -1,20 +1,32 @@
-"""The scope, the close-up of one plane, and the quiet screen."""
+"""The scope, the close-up of one plane, the quiet screen and the trouble screen.
+
+Every moving part shows something real:
+  RX light        flashes when flight data arrives
+  tick on the ring  steps around once between two data requests
+  arrows          run along the route flown so far, or up/down beside the altitude
+  value in a bar  just changed
+  wing lights     are the plane's own: two steady, one flashing
+"""
 
 import math
 
-from pibase.draw import trouble
-from pibase.ink import Pen, ease
+from pibase.draw import header, prompt, trouble
+from pibase.ink import COLS, DIM, FULL, MID, H, W, Pen, clean, fit, on, step
 
 from . import planes
 
-MID = (160, 120)
-RINGS = (10, 25, 40, 55)
-PX = 2.35  # pixels per nautical mile on the scope
+CENTER, PX = (102, 120), 2.4   # the scope: middle, and pixels per nautical mile
+RINGS = (10, 25, 40)
+LIST = 26                      # the column where the list beside the scope starts
 POINTS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
 
 
-def compass(degrees):
-    return POINTS[round(degrees % 360 / 22.5) % 16]
+def compass(degrees, points=16):
+    return POINTS[round(degrees % 360 / (360 / points)) % points * (16 // points)]
+
+
+def name_of(plane):
+    return plane["callsign"] or plane["reg"] or plane["hex"] or "UNKNOWN"
 
 
 def _away(degrees):
@@ -23,14 +35,17 @@ def _away(degrees):
     return math.sin(a), -math.cos(a)
 
 
-def look(p, bearing, k=1.0, size=7):
-    """The arrow at the screen's edge that lines up with the scale on the case."""
+def look(p, bearing, k=FULL):
+    """The light at the screen's edge that lines up with the scale on the case."""
     dx, dy = _away(bearing)
     reach = min(160 / abs(dx) if abs(dx) > 1e-9 else 1e9, 120 / abs(dy) if abs(dy) > 1e-9 else 1e9)
     x, y = 160 + dx * reach, 120 + dy * reach
-    nx, ny = (-math.copysign(1, dx), 0) if abs(abs(dx * reach) - 160) < .5 else (0, -math.copysign(1, dy))
-    p.fill([(x - ny * size * .8, y - nx * size * .8), (x + ny * size * .8, y + nx * size * .8),
-            (x + nx * size, y + ny * size)], k)
+    if abs(abs(dx * reach) - 160) < .5:  # left or right side
+        x, y, w, h = 0 if dx < 0 else W - 3, min(H - 16, max(0, y - 8)), 3, 16
+    else:
+        x, y, w, h = min(W - 16, max(0, x - 8)), 0 if dy < 0 else H - 3, 16, 3
+    p.box(round(x) - 1, round(y) - 1, w + 2, h + 2, 0)
+    p.box(round(x), round(y), w, h, k)
 
 
 def glyph(p, x, y, heading, size=6, k=1.0, w=1.3):
@@ -44,121 +59,126 @@ def glyph(p, x, y, heading, size=6, k=1.0, w=1.3):
     p.line([at(-1.1, -.42), at(-.8, 0), at(-1.1, .42)], k, w)
 
 
-def name_of(plane):
-    return plane["callsign"] or plane["reg"] or plane["hex"] or "UNKNOWN"
+def _top(p, title, t, panel):
+    """panel: clock, rx (seconds since data arrived), net, data."""
+    header(p, title, panel["clock"], (
+        ("RX", panel["rx"] < .35),
+        ("NET", panel["net"] or on(t, 1, .5)),
+        ("DATA", panel["data"] or on(t, 1, .5))))
 
 
 # ---------- close-up ----------
 
-def _altitude(p, plane, t):
-    x, top, bottom = 254, 44, 170
+def _facts(plane, info, others):
+    """Things worth a line at the bottom, one after another."""
+    out = [f"LOCKED {name_of(plane)}, {plane['miles']:.0f} MI {compass(plane['bearing'])}"]
+    if info["togo"] is not None and info["to"]:
+        out.append(f"{info['togo']:,} MI TO {info['to']['city'].upper() or info['to']['code']}")
+    out.append("FIRST TIME SEEN" if info["seen"] == 1 else f"SEEN {info['seen']} TIMES")
+    if others:
+        out.append(f"NEXT CLOSEST {name_of(others[0])}, {others[0]['miles']:.0f} MI {compass(others[0]['bearing'])}")
+    return out
 
-    def y(feet):
-        return bottom - (bottom - top) * max(0, min(45000, feet)) / 45000
-    p.text(312, 40, "×1000 FT", 9.5, .45, anchor="r")
-    p.line([(x, top - 4), (x, bottom + 4)], .45)
-    feet = plane["altitude_ft"]
-    for step in range(0, 46, 5):
-        long = step % 10 == 0
-        p.line([(x - (7 if long else 4), y(step * 1000)), (x, y(step * 1000))], .45)
-        if long and step and (feet is None or abs(step * 1000 - feet) > 3500):
-            p.text(x + 8, y(step * 1000) + 4, str(step), 11, .38, mono=True)
-    e = ease((t - .9) / .6)
-    if feet is None or e <= 0:
+
+def _table(p, plane, span, t, panel):
+    changed = panel["changed"] if panel["rx"] < .7 else ()
+    feet, climb = plane["altitude_ft"], plane["climb"] or 0
+    rows = [
+        ("ALT", "altitude_ft", "--" if feet is None else "GROUND" if feet <= 0 else f"{round(feet / 25) * 25:,} FT"),
+        ("SPEED", "speed_kt", f"{plane['speed_kt']} KT" if plane["speed_kt"] else "--"),
+        ("HEAD", "heading", "--" if plane["heading"] is None else f"{round(plane['heading']) % 360:03d} {compass(plane['heading'], 8)}"),
+        ("DIST", "miles", f"{plane['miles']:.1f} MI"),
+        ("LOOK", "bearing", compass(plane["bearing"])),
+        ("SPAN", "", f"{round(span * 3.28084)} FT" if span else "--"),
+    ]
+    for i, (label, key, value) in enumerate(rows):
+        if t > .35 + .12 * i:  # printed a line at a time
+            p.entry(23, 3.9 + i, 16, label, value, flip=key in changed)
+    if abs(climb) > 300 and t > 1:  # three small arrows, running the way the plane is going
+        up = climb > 0
+        for i in range(3):
+            lit = step(t, 4) % 4 == (2 - i if up else i)
+            y = 64 + i * 4
+            p.line([(219, y + (4 if up else 0)), (222, y + (0 if up else 4)), (225, y + (4 if up else 0))], FULL if lit else .3)
+
+
+def _drawing(p, plane, shape, length, span, t):
+    """The plane, plotted once from nose to tail, then left alone. Only its lights flash."""
+    m = planes.model(shape, length, span)
+    p.bracket(4.5, 60.5, 174, 100, DIM, 7)
+    done = min(1, step(t, 8) / 8)
+    if done <= 0:
         return
-    now = y(feet * e)
-    climb = plane["climb"] or 0
-    if abs(climb) > 300:
-        way = math.copysign(1, climb)
-        p.hatch(x + 1, min(now, now - 24 * way), 5, 24, .8, 4, 1.2, -t * 6 * way)
-    p.flag(x + 2, now, f"{max(0, feet) * e / 1000:.1f}")
+    at = planes.draw(p, m, 91, 113, 160, 2.45, shown=done)
+    if done == 1:
+        left, right = at(m.tip), at(m.tip * [1, -1, 1])
+        p.dot(*left, 1.6, .9)
+        p.dot(*right, 1.6, .9)
+        if t % 1.4 < .12 or .25 < t % 1.4 < .37:  # the double flash of a real strobe
+            for x, y in (left, right):
+                p.line([(x - 5, y), (x + 5, y)], FULL)
+                p.line([(x, y - 5), (x, y + 5)], FULL)
+                p.dot(x, y, 2.6, 1.6)
 
 
 def _route(p, info, t):
-    e = ease((t - .6) / 1.0)
-    p.text(8, 211, info["from"]["code"], 30, 1.1, True, True)
-    p.text(312, 211, info["to"]["code"], 30, 1.1, True, True, "r")
-    left = 8 + p.width(info["from"]["code"], 30, True, True) + 9
-    right = 312 - p.width(info["to"]["code"], 30, True, True) - 9
-    y, done = 201, info["done"]
-    p.line([(left, y), (right, y)], .4)
-    for i in range(11):
-        x = left + (right - left) * i / 10
-        p.line([(x, y), (x, y + (5 if i % 5 else 8))], .4)
-    middle = ""
-    if done is not None:
-        x = left + (right - left) * done * e
-        p.hatch(left, y - 9, max(0, x - left), 8, .62)
-        glyph(p, min(right - 7, max(left + 7, x)), y - 5, 90, 7.5, 1.1, 1.8)
-        middle = f"{info['togo']:,} MI TO GO"
-    room = (296 - p.width(middle, 11, True, True)) / 2 - 8
-    p.text(8, 229, p.fit(info["from"]["city"].upper(), room, 11, track=.3), 11, .55, track=.3)
-    p.text(312, 229, p.fit(info["to"]["city"].upper(), room, 11, track=.3), 11, .55, anchor="r", track=.3)
-    p.text(160, 229, middle, 11, .9, True, True, "m")
+    a, b, y = info["from"], info["to"], 181
+    p.put(0, 10.65, a["code"], face="big")
+    p.put(-1, 10.65, b["code"], face="big")
+    left, right = 2 * len(a["code"]) * 8 + 14, W - 2 * len(b["code"]) * 8 - 14
+    done, wide = info["done"], right - left
+    if done is None:
+        p.line([(left, y + .5), (right, y + .5)], DIM, 1, dash=(2, 6))
+    else:
+        here = left + max(8, min(wide - 8, round(wide * done)))
+        p.box(left, y, here - left - 9, 1, .5)
+        p.line([(here + 10, y + .5), (right, y + .5)], DIM, 1, dash=(2, 6))
+        # Arrows flowing toward the plane, one small step at a time.
+        shift, gap = step(t, 5) % 6 * 4, 24
+        for x in range(left - gap + shift, here - 12, gap):
+            if x >= left:
+                p.line([(x, y - 3), (x + 4, y + .5), (x, y + 4)], .95, 1.3)
+        glyph(p, here, y + .5, 90, 8, FULL, 1.8)
+        p.middle(11.75, f"{info['togo']:,} MI TO GO", .9)
+    room = (COLS - 2) // 2
+    p.put(0, 12.7, fit(a["city"].upper(), room), MID, "text")
+    p.put(-1, 12.7, fit(b["city"].upper(), room), MID, "text")
 
 
 def _no_route(p, plane, seen):
-    heading = plane["heading"]
-    if heading is not None:
-        p.text(8, 211, compass(heading), 30, 1.1, True, True)
-        p.text(8, 229, f"HEADING {round(heading) % 360:03d}", 11, .55, track=.3)
-        p.circle(160, 201, 15, .4)
-        for d in range(0, 360, 45):
-            dx, dy = _away(d)
-            end = 19 if d % 90 == 0 else 17
-            p.line([(160 + dx * 15, 201 + dy * 15), (160 + dx * end, 201 + dy * end)], .5)
-        glyph(p, 160, 201, heading, 9, 1.1, 1.8)
-    p.text(160, 229, "ROUTE UNKNOWN", 11, .9, True, True, "m")
-    p.text(312, 211, str(seen), 30, 1.1, True, True, "r")
-    p.text(312, 229, "TIMES SEEN" if seen != 1 else "TIME SEEN", 11, .55, anchor="r", track=.3)
+    if plane["heading"] is not None:
+        p.put(0, 10.65, compass(plane["heading"]), face="big")
+        p.put(0, 12.7, f"HEADING {round(plane['heading']) % 360:03d}", MID, "text")
+    p.middle(10.75, "ROUTE", MID, "text")
+    p.middle(11.75, "NOT LISTED", MID, "text")
+    p.put(-1, 10.65, seen, face="big")
+    p.put(-1, 12.7, "TIME SEEN" if seen == 1 else "TIMES SEEN", MID, "text")
 
 
-def contact(plane, info, t, clock="", warning=""):
-    """One plane, up close. t is seconds since it was picked up."""
+def contact(plane, info, t, panel, others=(), warning=""):
+    """One plane, up close. t is seconds since it was picked."""
     p = Pen()
-    name, shape, length, span, exact = planes.describe(plane["type"], plane["category"])
-    m = planes.model(shape, length, span)
-    cx, cy, yaw = 134, 101, 2.2 + t * .3
-    p.line([(8, cy + 34), (236, cy + 34)], .13, .8, dash=(2, 5))
-    p.line([(cx, 40), (cx, 170)], .13, .8, dash=(2, 5))
-    at = planes.draw(p, m, cx, cy, 196, yaw, shown=ease(t / 1.6), spin=t * 9)
-
-    title = p.fit(name_of(plane), 130, 21, True, True)
-    x = 17 + p.text(8, 26, title, 21, 1.15, True, True)
-    room = 312 - p.width(clock, 14, True, True) - 8 - x
-    p.text(x, 18, p.fit((name or info["model"] or plane["type"] or "TYPE UNKNOWN").upper(), room, 11, track=.3), 11, .75, track=.3)
+    model, shape, length, span, exact = planes.describe(plane["type"], plane["category"])
+    _top(p, "TRACK", t, panel)
+    name = fit(name_of(plane), 8)
+    col = p.put(0, 1.25, name, face="big") + 1
     who = info["airline"] or info["owner"] or ("MILITARY" if plane["military"] else "")
-    p.text(x, 29, p.fit(who.upper(), room, 11, track=.3), 11, .45, track=.3)
-    p.text(312, 20, clock, 14, .7, True, True, "r")
-    _altitude(p, plane, t)
-
-    if t > 1.5 and plane["speed_kt"]:
-        nose = at(m.nose)
-        reach = ease((t - 1.5) / .4)
-        p.line([(8, 57), (8 + 54 * reach, 57)], .8)
-        p.text(8, 53, f"{plane['speed_kt']} KT", 13, 1, True, True)
-        if reach > .9:
-            p.line([(62, 57), nose], .5, .9)
-            p.dot(*nose, 2)
-    if t > 1.8 and exact:
-        tip = max(at(m.tip), at(m.tip * [1, -1, 1]), key=lambda q: q[1])
-        label = f"{'ROTOR' if shape == 'heli' else 'SPAN'} {round(span * 3.28084)} FT"
-        p.line([(240, 170), (160, 170)], .8)
-        p.text(240, 166, label, 11, .85, True, True, "r")
-        p.line([(160, 170), tip], .5, .9)
-        p.dot(*tip, 2)
-    if t > 1.2:
-        p.text(8, 151, "LOOK", 9.5, .5, track=.6)
-        p.text(8, 170, f"{plane['miles']:.1f} MI {compass(plane['bearing'])}", 16, 1, True, True)
-    p.line([(8, 180), (312, 180)], .3)
-    if warning:
-        p.hatch(8, 187, 304, 6, 1, 10, 4, t * 10)
-        p.text(160, 214, p.fit(warning.upper(), 300, 14, True, True), 14, 1.1, True, True, "m")
-    elif info["from"]:
+    p.put(col, 1.3, fit((model or info["model"] or plane["type"] or "TYPE UNKNOWN").upper(), COLS - col), .95, "text")
+    p.put(col, 2.3, fit(who.upper(), COLS - col), MID, "text")
+    _drawing(p, plane, shape, length, span, t)
+    _table(p, plane, span if exact else 0, t, panel)
+    p.rule(167)
+    if info["from"] and info["to"]:
         _route(p, info, t)
     else:
         _no_route(p, plane, info["seen"])
-    look(p, plane["bearing"], 1.1 if int(t * 2.5) % 2 == 0 or t < 1 else .45)
+    if warning:
+        prompt(p, warning.upper(), 9)
+    else:
+        facts = _facts(plane, info, others)
+        prompt(p, facts[int(t // 9) % len(facts)], t % 9)
+    if on(t, 1, .6):
+        look(p, plane["bearing"])
     return p.image()
 
 
@@ -166,129 +186,113 @@ def contact(plane, info, t, clock="", warning=""):
 
 def _spot(bearing, nm):
     dx, dy = _away(bearing)
-    return MID[0] + dx * nm * PX, MID[1] + dy * nm * PX
+    return CENTER[0] + dx * nm * PX, CENTER[1] + dy * nm * PX
 
 
-def _backdrop(p, t, fields):
-    mx, my = MID
-    sweep = t * 60 % 360
-    for i in range(24):  # a fan that fades behind the leading line
-        a, b = _away(sweep - i * 2.4), _away(sweep - (i + 1) * 2.4)
-        p.fill([MID, (mx + a[0] * 210, my + a[1] * 210), (mx + b[0] * 210, my + b[1] * 210)], .17 * (1 - i / 24) ** 1.6)
-    dx, dy = _away(sweep)
-    p.line([MID, (mx + dx * 210, my + dy * 210)], .55)
+def _rings(p, panel, fields, busy=()):
+    cx, cy = CENTER
     for nm in RINGS:
-        p.circle(mx, my, nm * PX, .34 if nm < 50 else .22, .9)
-    for d in range(0, 360, 30):
+        p.circle(cx + .5, cy + .5, nm * PX, .5 if nm == 40 else .34, 1, () if nm == 40 else (1, 4))
+    for d in range(0, 360, 10):
         dx, dy = _away(d)
-        p.line([(mx + dx * r * PX, my + dy * r * PX) for r in (38.4, 41.6)], .5)
-    for nm in (25, 40):
-        x, y = _spot(135, nm)
-        p.text(x + 2, y + 7, str(nm), 9.5, .4, mono=True)
+        inner = 92 if d % 90 == 0 else 94
+        p.line([(cx + .5 + dx * r, cy + .5 + dy * r) for r in (inner, 96)], .5)
     for code, bearing, nm in fields:
-        x, y = _spot(bearing, nm)
-        p.line([(x - 3, y), (x + 3, y)], .5)
-        p.line([(x, y - 3), (x, y + 3)], .5)
-        p.text(x + 5, y + 9, code, 9.5, .4, mono=True)
-    p.line([(mx - 5, my + 4), (mx, my - 5), (mx + 5, my + 4)], 1, 1.4, True)
-    return sweep
+        x, y = map(round, _spot(bearing, nm))
+        p.line([(x - 2, y + .5), (x + 3, y + .5)], .55)
+        p.line([(x + .5, y - 2), (x + .5, y + 3)], .55)
+        if not any(-8 < bx - x < 32 and -8 < by - y < 20 for bx, by in busy):  # a plane is on top of it
+            p.write(x + 5, y + 1, code, .4, "small")
+    p.line([(cx - 4, cy + 4), (cx + .5, cy - 5), (cx + 5, cy + 4)], FULL, 1.3, True)
+    if panel["next"] is not None:  # one lit tick, walking round until the next request
+        dx, dy = _away(int(panel["next"] * 36) % 36 * 10)
+        p.line([(cx + .5 + dx * r, cy + .5 + dy * r) for r in (91, 101)], FULL, 3)
 
 
-def scope(tracks, t, fields=(), locked=None, locked_for=0.0, clock="", warning=""):
-    """Every plane nearby. tracks are placed by bearing and distance, moved along by their speed."""
+def _place(c):
+    """Where a plane is now. Between updates it moves on in steps of 5 seconds."""
+    x, y = _spot(c["bearing"], c["miles"] / 1.15078)
+    hx, hy = _away(c["heading"] or 0)
+    ahead = (c["speed_kt"] or 0) / 3600 * PX * min(c["age"] // 5 * 5, 30)
+    return x + hx * ahead, y + hy * ahead
+
+
+def scope(tracks, t, fields, panel, locked=None, picking=9.0, warning=""):
+    """Every plane nearby, drawn and listed. picking: seconds since the closest one was chosen."""
     p = Pen()
-    sweep = _backdrop(p, t, fields)
-    # Label areas in use, so names don't print over each other.
-    taken = [(x + 5, y + 1, 24, 10) for x, y in (_spot(bearing, nm) for _, bearing, nm in fields)]
-
-    def free(x, y, w, h):
-        if x + w > 320 or y < 24 or any(x < a + c and a < x + w and y < b + d and b < y + h for a, b, c, d in taken):
-            return False
-        taken.append((x, y, w, h))
-        return True
-
-    order = sorted(tracks, key=lambda c: (c["hex"] != locked, c["miles"]))
-    for c in order:
-        x, y = _spot(c["bearing"], c["miles"] / 1.15078)
-        heading = c["heading"] or 0
-        hx, hy = _away(heading)
-        ahead = (c["speed_kt"] or 0) / 3600 * PX * min(c["age"], 30)
-        x, y = x + hx * ahead, y + hy * ahead
-        if not (-5 < x < 325 and -5 < y < 245):
+    _top(p, "SCOPE", t, panel)
+    near = sorted(tracks, key=lambda c: (c["hex"] != locked, c["miles"]))
+    _rings(p, panel, fields, [_place(c) for c in near])
+    listed = near[:10]
+    # The cursor walks up the list and stops on the closest plane.
+    cursor = max(0, len(listed) - 1 - max(0, step(picking, 7))) if locked else None
+    for i, c in enumerate(near):
+        x, y = _place(c)
+        if math.hypot(x - CENTER[0], y - CENTER[1]) > 98:
             continue
-        for i, (bearing, miles) in enumerate(reversed(c["trail"][-6:])):
-            p.dot(*_spot(bearing, miles / 1.15078), 1, .5 * (1 - i / 7))
-        behind = (sweep - math.degrees(math.atan2(x - MID[0], MID[1] - y))) % 360 / 360
-        glow = .55 + .5 * max(0, 1 - behind * 2.5)
-        if c["hex"] == locked and locked_for > 0:
-            e = ease(locked_for / .7)
-            half = 60 - 46 * e
-            glyph(p, x, y, heading, 7.5, 1.15, 1.9)
-            p.bracket(x - half, y - half, 2 * half, 2 * half, 1.1, 7, 1.5)
-            taken.append((x - 14, y - 14, 28, 28))
-            if e > .95:
-                right, up = x < 226, y > 62
-                side, rise = (1 if right else -1), (-1 if up else 1)
-                lx, ly = x + 24 * side, y + 24 * rise
-                p.line([(x + 14 * side, y + 14 * rise), (lx, ly), (lx + 66 * side, ly)], .9)
-                left = lx + 3 if right else lx - 66
-                p.text(left, ly - 4, p.fit(name_of(c), 66, 14, True, True), 14, 1.15, True, True)
-                level = f"{round(c['altitude_ft'] / 100):03d}" if c["altitude_ft"] is not None else "---"
-                p.text(left, ly + 13, f"{level} {c['type']}", 11, .8, mono=True)
-                taken.append((left, ly - 16, 68, 32))
-            look(p, c["bearing"], 1.1)
-        else:
-            glyph(p, x, y, heading, 6.5, glow, 1.4)
-            text = name_of(c)
-            w = p.width(text, 9.5, mono=True)
-            if free(x + 9, y - 12, w, 11):
-                p.text(x + 9, y - 3, text, 9.5, .6 * glow + .1, mono=True)
-            elif x > w + 9 and free(x - 9 - w, y + 2, w, 11):
-                p.text(x - 9 - w, y + 11, text, 9.5, .6 * glow + .1, mono=True)
-            look(p, c["bearing"], .42, 4)
-    p.box(0, 0, 92, 24, 0)
-    p.box(262, 0, 58, 24, 0)
-    p.box(0, 220, 78, 20, 0)
-    p.text(8, 19, "SCOPE", 14, 1, True, True)
-    p.text(56, 19, "40NM", 11, .55, mono=True)
-    p.text(312, 19, clock, 14, .9, True, True, "r")
-    p.text(8, 232, f"{len(tracks)} TRACK{'S' if len(tracks) != 1 else ''}", 11, .8, True, True)
+        chosen = i == cursor
+        for j, (bearing, miles) in enumerate(reversed(c["trail"][-6:])):
+            q = _spot(bearing, miles / 1.15078)
+            p.box(round(q[0]), round(q[1]), 1, 1, .7 - .09 * j)
+        glyph(p, x, y, c["heading"] or 0, 7 if chosen else 5.5, FULL if chosen else .75, 1.7 if chosen else 1.2)
+        if chosen:
+            p.bracket(round(x) - 11.5, round(y) - 11.5, 23, 23, FULL if cursor or on(t, .8, .6) else .45, 5, 1.3)
+            if cursor == 0 and c["heading"] is not None and c["speed_kt"]:
+                hx, hy = _away(c["heading"])  # small arrows running out along its path
+                for j in range(3):
+                    r = 17 + 7 * j
+                    ax, ay = x + hx * r, y + hy * r
+                    lit = step(t, 4) % 4 == j
+                    p.line([(ax - hx * 3 - hy * 3, ay - hy * 3 + hx * 3), (ax, ay),
+                            (ax - hx * 3 + hy * 3, ay - hy * 3 - hx * 3)], FULL if lit else .3, 1.2)
+    p.box(LIST * 8 - 2, 18, 1, 203, .3)
+    p.put(LIST, 1.25, f"{len(tracks)} TRACK{'' if len(tracks) == 1 else 'S'}", MID, "text")
+    for i, c in enumerate(listed):
+        row = f"{fit(name_of(c), 7):<7}{min(99, round(c['miles'])):>3}{compass(c['bearing'], 8):>3}"
+        p.put(LIST, 2.4 + i, row, 1 if i == cursor else .8, "bold" if i == cursor else "text", i == cursor)
     if warning:
-        p.box(90, 218, 230, 22, 0)
-        p.text(312, 232, p.fit(warning.upper(), 215, 11, True, True), 11, 1.1, True, True, "r")
+        prompt(p, warning.upper(), 9)
+    elif locked and near:
+        prompt(p, f"CLOSEST {name_of(near[0])}, {near[0]['miles']:.0f} MI {compass(near[0]['bearing'])}", picking - 1)
+    else:
+        prompt(p, "SCANNING", t)
+    if locked and near and cursor == 0:
+        look(p, near[0]["bearing"])
     return p.image()
 
 
-def quiet(t, fields, clock, note, last="", address=""):
-    """Nothing to show: the time, why it's quiet, and the last plane."""
+def quiet(t, panel, note, recent=(), address=""):
+    """Nothing to show: the time, why it's quiet, and the planes seen last."""
     p = Pen()
-    _backdrop(p, t, fields)
-    p.box(72, 82, 176, 78, 0)
-    p.bracket(72, 82, 176, 78, .8, 9, 1.3)
-    p.text(160, 124, clock or "--:--", 42, 1.1, True, True, "m")
-    p.text(160, 147, note.upper(), 13, .8, True, True, "m", 1.2)
-    p.box(0, 0, 92, 24, 0)
-    p.text(8, 19, "SCOPE", 14, 1, True, True)
-    p.text(56, 19, "40NM", 11, .55, mono=True)
-    p.box(0, 216, 320, 24, 0)
-    if last:
-        p.text(8, 232, "LAST", 11, .5, mono=True)
-        p.text(44, 232, p.fit(last, 268, 12, True, True), 12, .9, True, True)
-    elif address:
-        p.text(8, 232, "SETTINGS", 11, .5, mono=True)
-        p.text(74, 232, address, 12, .9, True, True)
+    _top(p, "SCOPE", t, panel)
+    _rings(p, panel, ())
+    if panel["clock"]:
+        p.box(18, 84, 168, 72, 0)
+        x = 24
+        for char in panel["clock"][:5]:
+            if char == ":":  # a narrow colon that blinks with the seconds
+                if on(t, 2, .5):
+                    p.box(x + 5, 105, 6, 6, FULL)
+                    p.box(x + 5, 129, 6, 6, FULL)
+                x += 16
+            else:
+                x = p.write(x + 2, 88, char, FULL, "big", 2) + 2
+    p.box(LIST * 8 - 2, 18, 1, 203, .3)
+    p.put(LIST, 1.25, "LAST SEEN", MID, "text")
+    for i, (name, at) in enumerate(recent[:10]):
+        p.put(LIST, 2.4 + i, f"{fit(name, 7):<8}{at:>5}", .8, "text")
+    if not recent:
+        p.put(LIST, 2.4, "NOTHING YET", DIM, "text")
+    prompt(p, f"{note}. SETTINGS {address}" if address else note, t)
     return p.image()
 
 
-def fault(t, fields, title, body, address=""):
+def fault(t, panel, title, body, checks=(), address=""):
     """Something is wrong, and this says what."""
     p = Pen()
-    _backdrop(p, t, fields)
-    trouble(p, title, body, t)
-    p.box(0, 0, 80, 24, 0)
-    p.text(8, 19, "SIGNAL", 14, 1, True, True)
-    if address:
-        p.box(0, 216, 320, 24, 0)
-        p.text(8, 232, "SETTINGS", 11, .5, mono=True)
-        p.text(74, 232, address, 12, .9, True, True)
+    _top(p, "SIGNAL", t, panel)
+    trouble(p, title, body.upper(), t)
+    for i, (label, state) in enumerate(checks):
+        p.entry(7, 9.4 + i, 25, label + " ", " " + state, FULL if state != "OK" else MID, face="text" if state == "OK" else "bold")
+    prompt(p, f"SETTINGS {clean(address)}" if address else "STANDING BY", t)
     return p.image()

@@ -9,6 +9,7 @@ This is the part you replace for a new project. The base calls:
 
 import json
 import logging
+import math
 import threading
 import time
 from pathlib import Path
@@ -27,34 +28,37 @@ def fields_near(lat, lon, most=4):
     for code, alat, alon, big in json.loads((Path(__file__).parent / "airports.json").read_text()):
         if abs(alat - lat) < 1.2 and abs(alon - lon) < 2.5:
             nm = miles(lat, lon, alat, alon) / 1.15078
-            if 4 < nm < 42:
+            if 5 < nm < 34:
                 found.append((not big, nm, code, bearing(lat, lon, alat, alon)))
     kept = []
     for _, nm, code, way in sorted(found):
         x, y = screens._spot(way, nm)
-        if all(abs(x - a) > 34 or abs(y - b) > 14 for a, b, _ in kept):
+        if all(abs(x - a) > 26 or abs(y - b) > 14 for a, b, _ in kept):
             kept.append((x, y, (code, way, nm)))
     return [f for _, _, f in kept[:most]]
 
 
 class App:
-    fps = 10
+    fps = 8
     SCOPE_FOR = 6      # seconds on the scope when a new plane is picked
     CLOSE_FOR = 45     # then this long up close, before another look at the scope
     FORGET_AFTER = 90  # seconds a plane stays up once data stops
+    WATCHED = ("altitude_ft", "speed_kt", "heading", "miles", "bearing")
 
     def __init__(self, core):
         self.core = core
         self.feed = Feed()
         self.lookup = Lookup()
         self.history = History(core.state_dir / "history.db")
-        self._last = self.history.last()
+        self._recent = self.history.recent()
         self._lock = threading.Lock()
         self._showing = None       # (plane, details, when it was picked)
         self._tracks = []
         self._trails = {}
         self._fields = []
-        self._seen_at = 0
+        self._seen_at = -1e9       # when data last arrived
+        self._asked = (0, None)    # when we last asked, and the wait until the next time
+        self._changed = ()         # which values are new for the plane on screen
         self._answered = False     # have we heard from the feed since starting
         self._beat = self._born = time.monotonic()
         self._stop = threading.Event()
@@ -87,6 +91,9 @@ class App:
                         self._showing, self._tracks, self._trails, self._fields = None, [], {}, fields
                 if None not in here and self.core.wifi.state == "online":
                     wait = self._update(*here)
+                    self._asked = (time.monotonic(), wait)
+                else:
+                    self._asked = (0, None)
             except Exception:
                 log.exception("flight update crashed")
                 wait = 30
@@ -113,7 +120,7 @@ class App:
         if plane:
             info = self.lookup.details(plane)
             if self.history.add(plane, info):
-                self._last = self.history.last()
+                self._recent = self.history.recent()
             info["seen"] = max(1, self.history.visits(plane["hex"]))
         with self._lock:
             self._trails, self._tracks, self._seen_at = trails, planes[:30], now
@@ -121,8 +128,17 @@ class App:
                 self._showing = None
             else:
                 same = before and before["hex"] == plane["hex"] and self._showing
+                self._changed = {k for k in self.WATCHED if same and self._shown(before, k) != self._shown(plane, k)}
                 self._showing = (plane, info, self._showing[2] if same else time.monotonic())
         return wait
+
+    @staticmethod
+    def _shown(plane, key):
+        """A value as precisely as the screen shows it."""
+        value = plane[key]
+        if key == "bearing":
+            return screens.compass(value)
+        return round(value, 1 if key == "miles" else None) if value is not None else None
 
     # ---------- for the base ----------
 
@@ -146,27 +162,32 @@ class App:
     def draw(self, now, online):
         showing, tracks, fields = self._current()
         problem = self._problem(online)
-        t = time.monotonic() - self._born
-        clock = f"{now:%H:%M}" if self.core.clock_ok() else ""
+        at = time.monotonic()
+        t, (asked, wait) = at - self._born, self._asked
+        panel = {"clock": f"{now:%H:%M:%S}" if self.core.clock_ok() else "", "rx": at - self._seen_at,
+                 "next": min(.999, (at - asked) / wait) if wait else None,
+                 "net": online, "data": not self.feed.error, "changed": self._changed}
         if not showing:
             if problem:
-                return screens.fault(t, fields, *problem, self.core.page_address if online else "")
-            if not self._answered:
-                return screens.quiet(t, fields, clock, "Scanning", address=self.core.page_address)
-            last = ""
-            if self._last:
-                route = f" {self._last['from']}-{self._last['to']}" if self._last["from"] and self._last["to"] else ""
-                last = self._last["name"] + route + (f" {self._last['at'].astimezone():%H:%M}" if clock else "")
-            return screens.quiet(t, fields, clock, "Sky clear", last, self.core.page_address)
+                checks = [("WIFI", "OK" if online else "LOST"),
+                          ("LOCATION", "NOT SET" if problem[0] == "NO LOCATION" else "OK"),
+                          ("FLIGHT DATA", "FAILED" if self.feed.error else "WAITING")]
+                if online and self.feed.error and wait:
+                    checks.append(("TRY AGAIN IN", f"{max(0, math.ceil(asked + wait - at))} S"))
+                return screens.fault(t, panel, *problem, checks, self.core.page_address if online else "")
+            recent = [(r["name"], f"{r['at'].astimezone():%H:%M}" if panel["clock"] else "") for r in self._recent]
+            note = "SKY CLEAR, LISTENING" if self._answered else "WAITING FOR FLIGHT DATA"
+            return screens.quiet(t, panel, note, recent, "" if self._answered else self.core.page_address)
         plane, info, since = showing
         warning = problem[1] if problem else ""
-        turn = (time.monotonic() - since) % (self.SCOPE_FOR + self.CLOSE_FOR)
+        turn = (at - since) % (self.SCOPE_FOR + self.CLOSE_FOR)
         if turn < self.SCOPE_FOR:
-            return screens.scope(tracks, t, fields, plane["hex"], turn - 1.5, clock, warning)
-        return screens.contact(plane, info, turn - self.SCOPE_FOR, clock, warning)
+            return screens.scope(tracks, t, fields, panel, plane["hex"], turn, warning)
+        others = [p for p in tracks if p["hex"] != plane["hex"]]
+        return screens.contact(plane, info, turn - self.SCOPE_FOR, panel, others, warning)
 
     def status(self, online):
-        problem, last = self._problem(online), self._last
+        problem, last = self._problem(online), next(iter(self._recent), None)
         ago = int(time.time() - last["at"].timestamp()) if last else None
         showing, _, _ = self._current()
         if showing:

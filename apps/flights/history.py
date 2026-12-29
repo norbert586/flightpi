@@ -55,14 +55,13 @@ class History:
         with self._lock:
             return self._db.execute("SELECT count(*) FROM sightings WHERE hex = ?", (code,)).fetchone()[0]
 
-    def last(self):
+    def recent(self, count=10):
+        """The planes seen last, newest first."""
         with self._lock:
-            row = self._db.execute("""SELECT seen_at, callsign, reg, hex, origin, destination
-                FROM sightings ORDER BY id DESC LIMIT 1""").fetchone()
-        if not row:
-            return None
-        return {"at": datetime.fromisoformat(row[0]), "name": row[1] or row[2] or row[3],
-                "from": row[4], "to": row[5]}
+            rows = self._db.execute("""SELECT seen_at, callsign, reg, hex, origin, destination
+                FROM sightings ORDER BY id DESC LIMIT ?""", (count,)).fetchall()
+        return [{"at": datetime.fromisoformat(r[0]), "name": r[1] or r[2] or r[3], "from": r[4], "to": r[5]}
+                for r in rows]
 
     def close(self):
         with self._lock:

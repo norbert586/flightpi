@@ -19,7 +19,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import draw, health, report, web
+from . import __version__, draw, health, report, web
 from .pin import Pin
 from .screen import SIZE, FakeScreen, NoScreen, Screen
 from .settings import Settings
@@ -89,13 +89,14 @@ class Core:
         """(picture, does someone need to read it now)"""
         code, w = self.pin.visible(), self.wifi
         if code:
-            return draw.pin(code, self.page_address), True
+            return draw.pin(code, self.page_address, uptime), True
         if w.state == "setup":
             return draw.setup(w.hotspot_name, w.hotspot_password, HOTSPOT_ADDRESS, w.problem, uptime), True
         if w.state == "joining":
-            return draw.message("Joining", w.joining or "", uptime), True
+            return draw.message("Joining WiFi", w.joining or "", uptime), True
         if w.state == "starting":
-            return draw.starting("LOOKING FOR WIFI", uptime), False
+            return draw.starting([("VERSION", __version__), ("SCREEN", "OK"), ("SETTINGS", "OK"),
+                                  ("WIFI", "LOOKING")], uptime), False
         if self.notice and uptime < 30:
             return draw.message("Update undone", self.notice, uptime), False
         try:
@@ -164,7 +165,7 @@ class Core:
         self.app.stop()
         self.wifi.stop()
         try:
-            screen.show(draw.starting("RESTARTING"))
+            screen.show(draw.message("Restarting", t=9))
         finally:
             screen.close()
 
