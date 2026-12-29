@@ -1,0 +1,10 @@
+flask
+numpy
+opencv-python-headless
+pillow
+pycairo
+pytest
+qrcode
+requests
+ruff
+waitress

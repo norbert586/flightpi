@@ -1,157 +1,56 @@
-# FlightPi — Real-Time Aircraft Overhead Tracker  
-FlightPi is a Raspberry-Pi powered aircraft proximity detection and logging system that visually displays the nearest aircraft overhead on a 2-inch Waveshare LCD and simultaneously logs flight events to a local SQLite database and exposes them over a web-based viewer on your LAN.
+# FlightPi
 
----
+A desk instrument that shows the planes around you. It scans the sky on a scope, locks onto the
+closest plane, and draws it as a turning wireframe with its height, speed and route.
 
-## ✈️ Features
+Runs on a Raspberry Pi Zero 2 W with a Waveshare 2 inch LCD.
 
-### Real-Time Flight Display (on Pi LCD)
-- Shows nearest aircraft within 50nm
-- Displays:
-  - Callsign
-  - Aircraft model/type
-  - Route (origin → destination)
-  - Airline name (if available)
-  - Registration
-  - Aircraft photo (if available)
-  - Owner & country of registration
-- Auto-rotated for portrait LCD orientation
-- Smooth UI with wrapping & fitting text
+## Install
 
----
+On the Pi, with Raspberry Pi OS Bookworm or newer:
 
-### Web Application (browser UI)
-Hosted at:  
+    curl -fsSL https://raw.githubusercontent.com/norbert586/flightpi/flightpi-v2/install.sh | sudo bash
 
-http://<pi-ip>:5000
+It keeps your location and flight log from the first FlightPi, turns the old version off, and starts
+by itself from then on. Running it again is safe and repairs a broken install.
 
+## Use
 
-Displays:
-- Full historical log of flights (event grouped)
-- Filters & sorting
-- Flight statistics dashboard
-- “Current flight” indicator
-- Flags for country of registration
+- **Settings:** open the address shown on the screen from a phone on the same WiFi. Changing anything
+  asks for a PIN, which appears on the screen.
+- **No WiFi:** after a minute it makes its own hotspot and shows a code to scan.
+- **Updates:** tap Update on the Tools page. A version that keeps crashing is undone automatically.
+- **Something's wrong:** get the debug report from the Tools page.
 
----
+The compass arrow at the screen's edge is right when the top of the device faces north.
 
-### Event-Smart Flight Logging  
-Uses an **event model** so the same plane circling overhead doesn’t create dozens of duplicate entries.
+## How it's laid out
 
-- First detection → new event
-- Re-detection within 20 minutes:
-  - `times_seen` increments
-  - `last_seen` updates
-- Stores altitude, speed, distance, direction etc.
+| Folder | What it is |
+| --- | --- |
+| `pibase/` | The reusable part: screen, drawing, WiFi, settings, web page, updates |
+| `apps/flights/` | The plane display |
+| `web/` | The settings page. `demo-api.js` has dummy data, `pi-api.js` talks to the Pi |
+| `deploy/` | Startup service, permissions and the automatic rollback |
+| `tests/` | Pretend WiFi and flight services, so everything can be tested without a Pi |
 
----
+## Start a new project on the same base
 
-## 📡 APIs Used
+1. Make `apps/yourproject/__init__.py` with a class called `App`. The top of
+   `apps/flights/__init__.py` lists the few functions it needs.
+2. Add `FLIGHTPI_APP=yourproject` to `/etc/flightpi.env` on the Pi.
 
-| Source | Purpose | URL |
-|--------|---------|-----|
-| ADSB.lol | Nearest aircraft | https://api.adsb.lol |
-| ADSBdb | Aircraft registry lookup | https://api.adsbdb.com |
-| ADSBdb | Route & airline lookup | https://api.adsbdb.com |
-| Airport-Data.com | Aircraft image thumbnails | https://airport-data.com |
-| FlagCDN | Country flags | https://flagcdn.com |
+## Work on it without a Pi
 
+    pip install -r requirements-dev.txt
+    python3 -m pytest
+    python3 -m pibase --fake-screen screen.png --state /tmp/flightpi --port 8080
 
----
+The last line runs the real thing and keeps saving the screen to `screen.png`. It needs the B612 font
+(`fonts-b612` on Debian).
 
-## 🧠 Architecture
+## Thanks
 
-flight.py → main display loop
-flight_logger.py → event-aware database insertion
-flight_log.db → SQLite datastore
-web_server.py → Flask-based REST API + frontend
-cache/ → cached API responses + images
-lib/LCD_2inch.py → LCD hardware driver
-
-
----
-
-## 🗄 Database Schema
-
-flights(
-id INTEGER,
-seen_at TEXT,
-hex TEXT,
-reg TEXT,
-callsign TEXT,
-type_code TEXT,
-model TEXT,
-manufacturer TEXT,
-country TEXT,
-country_iso TEXT,
-owner TEXT,
-airline_name TEXT,
-origin_iata TEXT,
-origin_name TEXT,
-dest_iata TEXT,
-dest_name TEXT,
-altitude_ft REAL,
-ground_speed_kt REAL,
-distance_nm REAL,
-heading_deg REAL,
-event_key TEXT,
-first_seen TEXT,
-last_seen TEXT,
-times_seen INTEGER
-)
-
-
----
-
-
-## 🔁 Boot Services
-
-### Display Service
-
-sudo systemctl enable flight-display
-sudo systemctl restart flight-display
-
-
-### Web UI Service
-
-sudo systemctl enable flight-web
-sudo systemctl restart flight-web
-
-
----
-
-## 🧩 Version Control Strategy
-
-### Branch Structure
-
-| Branch | Purpose |
-|--------|---------|
-| main | stable production |
-| dev | experimental features |
-
-Workflow example:
-
-git checkout dev
-work happens here
-
-git commit
-git checkout main
-git merge dev
-git push
-
-
----
-
-## 🧪 Future Enhancements
-
-- Current-flight badge on web UI  
-- More country & aircraft metadata  
-- Export to CSV  
-- Export to JSON  
-- Flight persistence analytics  
-- UI polish for LCD + Web  
-
----
-
-## License  
-MIT  
+Flight data: [adsb.fi](https://adsb.fi) and [adsb.lol](https://adsb.lol), for personal use.
+Routes: [adsbdb](https://www.adsbdb.com). Airports: [OurAirports](https://ourairports.com/data/).
+Lettering: B612 by Airbus.

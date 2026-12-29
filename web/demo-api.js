@@ -1,8 +1,7 @@
 // Dummy data so the page works without a Pi.
 //
-// app.js only ever talks to window.api. When the Pi side is ready, a second file
-// with these same functions will call the real Pi, and index.html will load that
-// one instead. Nothing in app.js should need to change.
+// app.js only ever talks to window.api. On the Pi, pibase/web.py loads pi-api.js in
+// place of this file. Both have the same functions.
 
 (() => {
   const PIN = "1234";
@@ -56,6 +55,7 @@
     getStatus: () => later(status()),
     getWifi: () => later({ connected, networks, saved }),
     getSettings: () => later(settings),
+    showPin: () => later(true),
     checkPin: (pin) => (needPin(pin) ? later(true) : badPin()),
 
     joinWifi(pin, name, password) {

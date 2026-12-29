@@ -1,0 +1,6 @@
+// Lets the flightpi user manage WiFi without being root.
+polkit.addRule(function (action, subject) {
+  if (subject.user == "flightpi" && action.id.indexOf("org.freedesktop.NetworkManager.") == 0) {
+    return polkit.Result.YES;
+  }
+});

@@ -1,0 +1,33 @@
+[Unit]
+Description=FlightPi
+After=NetworkManager.service
+Wants=NetworkManager.service
+# Never give up restarting
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=flightpi
+# "-" so a broken version folder can't stop preflight from fixing it
+WorkingDirectory=-/opt/flightpi/current
+EnvironmentFile=/etc/flightpi.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 GPIOZERO_PIN_FACTORY=lgpio LG_WD=/tmp
+ExecStartPre=/usr/bin/python3 /opt/flightpi/preflight.py /opt/flightpi /var/lib/flightpi
+ExecStart=/usr/bin/python3 -m pibase
+Restart=always
+RestartSec=3
+TimeoutStartSec=90
+TimeoutStopSec=20
+# Restart it if it stops saying it's alive
+WatchdogSec=90
+StateDirectory=flightpi
+# Lets it use port 80 without being root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

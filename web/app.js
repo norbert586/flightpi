@@ -1,4 +1,5 @@
-// FlightPi settings page. All data comes from window.api (see demo-api.js).
+// FlightPi settings page. All data comes from window.api: demo-api.js has dummy data,
+// pi-api.js talks to the real Pi.
 //
 // Text goes in with textContent, never innerHTML: WiFi names come from whoever is
 // nearby, so they can't be trusted as HTML.
@@ -48,6 +49,7 @@ function ask({ title, text = "", label = null, type = "text", ok, run = async ()
         result = true;
         dialog.close();
       } catch (error) {
+        if (error.code === "pin") pin = null;
         $("ask-error").textContent = error.message;
         $("ask-field").hidden = false;
       } finally {
@@ -62,6 +64,7 @@ function ask({ title, text = "", label = null, type = "text", ok, run = async ()
 
 async function unlock() {
   if (pin) return true;
+  await api.showPin();
   return ask({
     title: "Enter PIN",
     text: "It's shown on the FlightPi screen." + (api.demo ? " Demo PIN: " + api.demoPin : ""),
@@ -75,6 +78,7 @@ async function unlock() {
 // ---------- pages ----------
 
 function ago(seconds) {
+  if (seconds == null) return "time unknown";
   if (seconds < 60) return seconds + " sec ago";
   if (seconds < 3600) return Math.round(seconds / 60) + " min ago";
   return Math.round(seconds / 3600) + " hr ago";
@@ -90,7 +94,8 @@ async function showStatus() {
   const s = await api.getStatus();
   const f = s.flights;
   $("summary").textContent =
-    s.mode === "setup" ? "Not on WiFi yet. Pick a network on the WiFi page."
+    s.notice ? s.notice
+    : s.mode === "setup" ? "Not on WiFi yet. Pick a network on the WiFi page."
     : f.ok ? "Working normally."
     : "On WiFi, but flight data isn't coming in.";
 
@@ -98,7 +103,7 @@ async function showStatus() {
     ["Flight data", f.ok ? "OK" : f.error],
     ["Last plane", f.lastPlane ? f.lastPlane + ", " + ago(f.secondsAgo) : "None yet"],
     ["WiFi", s.wifi ? s.wifi.name + ", " + s.wifi.signal + "%" : "Not connected"],
-    ["Temperature", Math.round(s.tempC * 9 / 5 + 32) + "°F (" + s.tempC + "°C)"],
+    ["Temperature", s.tempC == null ? "Unknown" : Math.round(s.tempC * 9 / 5 + 32) + "°F (" + s.tempC + "°C)"],
     ["Memory", s.memoryUsedMb + " of " + s.memoryTotalMb + " MB"],
     ["Card space", s.cardUsedGb + " of " + s.cardTotalGb + " GB"],
     ["Running for", uptime(s.uptimeHours)],
@@ -111,8 +116,8 @@ async function showStatus() {
   }));
 }
 
-async function showWifi() {
-  const w = await api.getWifi();
+async function showWifi(fresh = false) {
+  const w = await api.getWifi(fresh);
   $("wifi-current").textContent = w.connected ? "Connected to " + w.connected + "." : "Not connected.";
 
   $("wifi-list").replaceChildren(...w.networks.map((n) => {
@@ -143,15 +148,21 @@ async function showWifi() {
 async function join(network, isSaved) {
   if (!await unlock()) return;
   const needsPassword = network.locked && !isSaved;
+  let result;
   const joined = await ask({
     title: "Join " + network.name + "?",
     text: "FlightPi will switch networks. Your phone needs to be on the same one to open this page again.",
     label: needsPassword ? "WiFi password" : null,
     type: "password",
     ok: "Join",
-    run: (password) => api.joinWifi(pin, network.name, password),
+    run: async (password) => { result = await api.joinWifi(pin, network.name, password); },
   });
   if (!joined) return;
+  if (result.pending) {
+    // The Pi is leaving this network, so the page can't follow it.
+    say("Switching to " + network.name + ". Watch the FlightPi screen.");
+    return;
+  }
   if (api.demo) $("demo-state").value = "ok";
   say("Connected to " + network.name + ".");
   await Promise.all([showWifi(), showStatus()]);
@@ -174,8 +185,8 @@ async function showSettings() {
   const s = await api.getSettings();
   $("brightness").value = s.brightness;
   $("brightness-out").textContent = s.brightness + "%";
-  $("lat").value = s.lat;
-  $("lon").value = s.lon;
+  $("lat").value = s.lat ?? "";
+  $("lon").value = s.lon ?? "";
 }
 
 function clearReport() {
@@ -192,12 +203,15 @@ const ACTIONS = {
 
 // ---------- wiring ----------
 
-const LOADERS = { status: showStatus, wifi: showWifi, settings: showSettings, tools: async () => {} };
+const LOADERS = { status: showStatus, wifi: () => showWifi(), settings: showSettings, tools: async () => {} };
 
 // Wraps anything that talks to the Pi, so a failure is shown rather than swallowed.
 const guard = (task) => async (...args) => {
   try { await task(...args); }
-  catch (error) { say(error.message || "Something went wrong."); }
+  catch (error) {
+    if (error.code === "pin") pin = null;
+    say(error.message || "Something went wrong.");
+  }
 };
 
 const showPage = guard(async () => {
@@ -215,7 +229,7 @@ const showPage = guard(async () => {
 window.addEventListener("hashchange", showPage);
 
 $("refresh").onclick = guard(async () => { await showStatus(); say("Status updated."); });
-$("scan").onclick = guard(async () => { await showWifi(); say("Scan finished."); });
+$("scan").onclick = guard(async () => { await showWifi(true); say("Scan finished."); });
 $("brightness").oninput = () => { $("brightness-out").textContent = $("brightness").value + "%"; };
 
 $("settings-form").onsubmit = guard(async (event) => {
@@ -242,8 +256,11 @@ for (const button of document.querySelectorAll("[data-action]")) {
   button.onclick = guard(async () => {
     const action = ACTIONS[button.dataset.action];
     if (!await unlock()) return;
-    const done = await ask({ ...action, run: () => api.runAction(pin, button.dataset.action) });
-    if (done) { say(action.done); await showStatus(); }
+    let result;
+    const done = await ask({ ...action, run: async () => { result = await api.runAction(pin, button.dataset.action); } });
+    if (!done) return;
+    say(result.message || action.done);
+    if (api.demo) await showStatus();
   });
 }
 
