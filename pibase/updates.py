@@ -31,6 +31,9 @@ class Updates:
         self.pending = Path(state_dir) / "update-pending.json"
         self.rolled_back = Path(state_dir) / "rolled-back.json"
         self.branch = branch
+        current = self._target("current")
+        # Read once: after an update this still names the version that's running until we restart.
+        self._running = current.name[:7] if current else "dev"
 
     def _git(self, *args, timeout=120):
         try:
@@ -57,8 +60,7 @@ class Updates:
         os.replace(temp, self.root / link)
 
     def version(self):
-        current = self._target("current")
-        return current.name[:7] if current else "dev"
+        return self._running
 
     def install(self, commit):
         """Unpack one commit into its own folder and make sure it starts."""

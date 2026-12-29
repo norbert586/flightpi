@@ -162,6 +162,14 @@ def test_update_and_go_back(github):
     assert github.now() == old
 
 
+def test_version_shown_is_the_one_running(github):
+    running = Updates(github.root, github.state, "main")
+    before = running.version()
+    new = github.publish("print('ok')  # v2")
+    running.update()
+    assert running.version() == before and Updates(github.root, github.state, "main").version() == new[:7]
+
+
 def test_update_that_fails_its_check_changes_nothing(github):
     old = github.now()
     github.publish("raise SystemExit('broken')")
