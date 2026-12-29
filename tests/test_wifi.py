@@ -112,6 +112,9 @@ def test_no_networkmanager(clock, monkeypatch, tmp_path):
     wifi = Wifi(now=clock)
     wifi.tick()
     assert wifi.state == "starting"
+    clock.t += 61
+    wifi.tick()
+    assert wifi.state == "offline"  # so the screen stops saying it's still looking
 
 
 @pytest.mark.parametrize("kind,method", [("WPA2", "wpa-psk"), ("WPA1 WPA2", "wpa-psk"),

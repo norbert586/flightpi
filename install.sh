@@ -3,6 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/norbert586/flightpi/flightpi-v2/install.sh | sudo bash
 set -euo pipefail
+umask 022
 
 REPO="${FLIGHTPI_REPO:-https://github.com/norbert586/flightpi}"
 BRANCH="${1:-flightpi-v2}"

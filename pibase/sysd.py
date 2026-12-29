@@ -4,8 +4,11 @@ import os
 import socket
 
 
+_ADDRESS = os.environ.pop("NOTIFY_SOCKET", None)  # popped so programs we run don't use it too
+
+
 def notify(message):
-    address = os.environ.get("NOTIFY_SOCKET")
+    address = _ADDRESS
     if not address:
         return
     if address.startswith("@"):

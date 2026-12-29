@@ -76,6 +76,7 @@ class Wifi:
         self.hotspot_name = "FlightPi-Setup"
         self.hotspot_password = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
         self.last_used = -1e9          # last time someone opened the page
+        self._complaint = ""
         self._networks = []
         self._scanned = -1e9
         self._down_since = now()
@@ -287,7 +288,13 @@ class Wifi:
                 else:
                     self._start_hotspot()
         except WifiError as error:
-            log.warning("WiFi check failed: %s", error)
+            if str(error) != self._complaint:  # say it once, not every 5 seconds
+                log.warning("WiFi check failed: %s", error)
+            self._complaint = str(error)
+            if self.state == "starting" and self._now() - self._down_since >= self.HOTSPOT_AFTER:
+                self.state = "offline"
+        else:
+            self._complaint = ""
         finally:
             self._busy.release()
 

@@ -138,7 +138,7 @@ class App:
         if self.core.settings["lat"] is None or self.core.settings["lon"] is None:
             return "NO LOCATION", "Set your location on the settings page"
         if not online:
-            return "NO WIFI", "Looking for it again"
+            return "NO WIFI", "WiFi lost. Trying again"
         if self.feed.error:
             return "NO FLIGHT DATA", self.feed.error
         return None
