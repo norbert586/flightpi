@@ -89,16 +89,16 @@ class Core:
         """(picture, does someone need to read it now)"""
         code, w = self.pin.visible(), self.wifi
         if code:
-            return draw.pin(code, self.page_address, uptime), True
+            return draw.pin(code, self.page_address), True
         if w.state == "setup":
-            return draw.setup(w.hotspot_name, w.hotspot_password, HOTSPOT_ADDRESS, w.problem, uptime), True
+            return draw.setup(w.hotspot_name, w.hotspot_password, HOTSPOT_ADDRESS, w.problem), True
         if w.state == "joining":
-            return draw.message("Joining WiFi", w.joining or "", uptime), True
+            return draw.message("Joining WiFi", w.joining or ""), True
         if w.state == "starting":
             return draw.starting([("VERSION", __version__), ("SCREEN", "OK"), ("SETTINGS", "OK"),
-                                  ("WIFI", "LOOKING")], uptime), False
+                                  ("WIFI", "LOOKING")]), False
         if self.notice and uptime < 30:
-            return draw.message("Update undone", self.notice, uptime), False
+            return draw.message("Update undone", self.notice, True), False
         try:
             picture = self.app.draw(now, w.state == "online")
             assert picture.size == SIZE
@@ -108,7 +108,7 @@ class Core:
             if not self._app_failed:
                 log.exception("the app couldn't draw its screen")
             self._app_failed = True
-            return draw.message("App error", "Get the debug report at " + self.page_address, uptime), False
+            return draw.message("App error", "Get the debug report at " + self.page_address, True), False
 
     def _watch(self, threads):
         """Every 10 seconds, check that each part still works and the chip isn't too hot."""
@@ -139,10 +139,10 @@ class Core:
             started = time.monotonic()
             now, uptime = datetime.now(), started - began
             picture, awake = self.picture(now, uptime)
-            data = picture.tobytes()
-            if data != last:  # only touch the screen when something changed
-                screen.show(picture)
-                last = data
+            if picture is not last:  # only touch the screen when something changed
+                if last is None or picture.tobytes() != last.tobytes():
+                    screen.show(picture)
+                last = picture
             night = self.is_night(now) and not awake
             light = self.settings["brightness"]
             if night:
@@ -157,7 +157,7 @@ class Core:
                 if not confirmed and uptime >= self.KEEP_AFTER and not self._app_failed:
                     self.updates.confirm()
                     confirmed = True
-            fps = 4 if night or self._hot else self.app.fps
+            fps = 1 if night or self._hot else self.app.fps
             self._stop.wait(max(.01, 1 / fps - (time.monotonic() - started)))
 
         log.info("stopping")
@@ -165,7 +165,7 @@ class Core:
         self.app.stop()
         self.wifi.stop()
         try:
-            screen.show(draw.message("Restarting", t=9))
+            screen.show(draw.message("Restarting", "Back in a minute"))
         finally:
             screen.close()
 

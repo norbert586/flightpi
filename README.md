@@ -1,7 +1,7 @@
 # FlightPi
 
-A desk instrument that shows the planes around you. It lists them beside a scope, picks the closest
-one, and shows it as a line drawing with its height, speed and route, like an old terminal.
+A desk instrument that shows the planes around you. A small radar map marks them all, and the closest
+one gets its flight number, route, height, distance and speed, like a panel in a cockpit.
 
 Runs on a Raspberry Pi Zero 2 W with a Waveshare 2 inch LCD.
 
@@ -24,7 +24,10 @@ by itself from then on. Running it again is safe and repairs a broken install.
 - **Updates:** tap Update on the Tools page. A version that keeps crashing is undone automatically.
 - **Something's wrong:** get the debug report from the Tools page.
 
-The small light at the screen's edge points at the plane. It is right when the top of the device faces north.
+North is up on the map, and the cross in the middle is you. The map reaches 40 miles. Nothing moves until new flight
+data arrives. If the data stops, the values turn grey and amber says why.
+
+The map has lines for the Detroit area only. Anywhere else, it marks the nearest airports instead.
 
 ## How it's laid out
 
@@ -48,11 +51,13 @@ The small light at the screen's edge points at the plane. It is right when the t
     python3 -m pytest
     python3 -m pibase --fake-screen screen.png --state /tmp/flightpi --port 8080
 
-The last line runs the real thing and keeps saving the screen to `screen.png`. Everything
-that moves is listed at the top of `apps/flights/screens.py`.
+The last line runs the real thing and keeps saving the screen to `screen.png`. `design/` has the pictures the
+screens were built from.
 
 ## Thanks
 
 Flight data: [adsb.fi](https://adsb.fi) and [adsb.lol](https://adsb.lol), for personal use.
 Routes: [adsbdb](https://www.adsbdb.com). Airports: [OurAirports](https://ourairports.com/data/).
-Lettering: Terminus Font (`pibase/fonts/LICENSE.txt`).
+Map: shoreline, rivers and border from [GSHHG](https://www.soest.hawaii.edu/pwessel/gshhg/) (LGPL), roads from
+[Natural Earth](https://www.naturalearthdata.com).
+Lettering: Saira (`pibase/fonts/LICENSE.txt`).

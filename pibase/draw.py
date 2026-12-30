@@ -1,101 +1,56 @@
-"""The screens every project needs: starting, trouble, WiFi setup and the PIN."""
+"""The screens every project needs: starting, messages, WiFi setup and the PIN."""
 
 from functools import lru_cache
 
 import cairo
 
-from .ink import COLS, DIM, EDGE, FULL, MID, Pen, clean, fit, on, step, typed
+from .ink import INFO, LIVE, NAME, QUIET, TROUBLE, Pen, wrap
 
 
-def header(p, title, clock="", lamps=()):
-    """Top line: a name, a few small lights, and the time. lamps: (label, lit now)."""
-    p.box(0, 0, EDGE, 16)
-    col = p.put(0, 0, f"{title} ", 1, "bold", True) + 1
-    for label, lit in lamps:
-        x = EDGE + col * 8 + 1
-        if lit:
-            p.box(x, 5, 6, 6, FULL)
-        else:
-            p.line([(x + .5, 5.5), (x + 5.5, 5.5), (x + 5.5, 10.5), (x + .5, 10.5)], DIM, 1, True)
-        col = p.put(col + 1, 0, label, MID if lit else DIM, "text") + 1
-    p.put(-1, 0, clock, MID)
-    p.rule(17)
+def heading(p, title, color=NAME, room=286):
+    """The window along the top, with a name in it."""
+    p.window(8, 8, 304, 38)
+    p.shrink(17, 38.5, title, 34, color, room, .4)
 
 
-def prompt(p, text, t):
-    """Bottom line: something being typed, with a cursor."""
-    p.rule(221)
-    p.put(0, 14, ">", MID, "text")
-    shown = typed(fit(text, COLS - 3), t)
-    end = p.put(2, 14, shown, .9, "text")
-    if len(shown) < len(text) or on(t, 1.1, .55):
-        p.box(EDGE + end * 8, 226, 7, 12, .9)
+def aside(p, small, value=""):
+    """Right side of the top window: small print, with something to read under it."""
+    p.box(146, 14, 1, 26, "#222C37")
+    p.text(156, 24.5, small, 11, QUIET, "label", spacing=.2, room=147)
+    p.text(156, 40, value, 15, INFO, spacing=.3, room=147)
 
 
-def _wrap(text, room, most):
-    out, line = [], ""
-    for word in clean(text).split():
-        longer = (line + " " + word).strip()
-        if line and len(longer) > room:
-            out.append(line)
-            line = word
-        else:
-            line = longer
-    out.append(line)
-    if len(out) > most:
-        out = out[:most - 1] + [" ".join(out[most - 1:])]
-    return [fit(x, room) for x in out if x]
-
-
-def trouble(p, title, body, t=0):
-    """A flashing bar with the problem, and what it means under it."""
-    title = fit(title, COLS - 4)
-    p.middle(4, title, FULL, "big" if len(title) < 19 else "bold", on(t, 1.2, .6))
-    for i, line in enumerate(_wrap(body, 38, 3)):
-        p.middle(7 + i, line, .9, "text")
-
-
-def message(title, body="", t=0, note="ONE MOMENT"):
+def message(title, body="", trouble=False):
     p = Pen()
-    header(p, "FLIGHTPI")
-    trouble(p, title.upper(), body, t)
-    prompt(p, note, t)
+    heading(p, title.upper(), TROUBLE if trouble else NAME)
+    p.window(8, 54, 304, 178)
+    lines = wrap(body, 270, 19, "label", 5)
+    for i, line in enumerate(lines):
+        p.text(160, 150 + (i - (len(lines) - 1) / 2) * 27, line, 19, NAME, "label", "middle")
     return p.image()
 
 
-def starting(checks, t=0, note="STARTING"):
-    """A checklist, printed one line at a time. checks: (label, state)."""
+def starting(checks):
+    """A checklist. checks: (label, state), where the state is LOOKING while it's not done."""
     p = Pen()
-    header(p, "FLIGHTPI")
-    for i, (label, state) in enumerate(checks[:9]):
-        since = t - .25 * i
-        if since < 0:
-            break
-        done = state != "LOOKING"
-        p.entry(1, 2 + i, 33, label + " ", " " + state if since > .2 else "", .9 if done else FULL,
-                face="text" if done else "bold")
-        if not done:
-            _marching(p, 35, 2 + i, t)
-    prompt(p, note, t)
+    heading(p, "STARTING")
+    p.window(8, 54, 304, 178)
+    for i, (label, state) in enumerate(checks[:5]):
+        y = 82 + i * 33
+        p.text(24, y, label, 15, QUIET, "label", spacing=.4, room=130)
+        p.text(296, y, state, 20, INFO if state == "LOOKING" else LIVE, align="end", spacing=.3, room=130)
+        p.box(24, y + 10, 272, 1, "#19222C")
     return p.image()
 
 
-def _marching(p, col, row, t):
-    """Three small arrows that light one after another: still working on it."""
-    for i in range(3):
-        p.put(col + i, row, "›", FULL if step(t, 4) % 4 == i else .3)
-
-
-def pin(code, address, t=0):
+def pin(code, address):
     p = Pen()
-    header(p, "PIN")
+    heading(p, "PIN", room=120)
+    aside(p, "SETTINGS PAGE", address)
+    p.engrave(8, 312, 58, "TYPE THIS ON YOUR PHONE")
     for i, digit in enumerate(code):
-        x = 36 + 64 * i
-        p.line([(x + .5, 56.5), (x + 55.5, 56.5), (x + 55.5, 135.5), (x + .5, 135.5)], DIM, 1, True)
-        p.write(x + 12, 64, digit, FULL, "big", 2)
-    p.middle(10, "TYPE THIS ON YOUR PHONE", .9)
-    p.middle(12, address, MID, "text")
-    prompt(p, "WAITING FOR PIN", t)
+        p.window(8 + 78 * i, 70, 70, 162)
+        p.text(43 + 78 * i, 189, digit, 108, NAME, align="middle")
     return p.image()
 
 
@@ -108,13 +63,14 @@ def _qr(text):
     return code.get_matrix()
 
 
-def setup(name, password, address, note="", t=0):
+def setup(name, password, address, note=""):
     """Hotspot screen. Scanning the code joins the Pi's own WiFi."""
     p = Pen()
-    header(p, "WIFI SETUP")
+    heading(p, "WIFI SETUP")
     cells = _qr(f"WIFI:T:WPA;S:{name};P:{password};;")
-    unit, x0, y0 = 165 // len(cells), 8, 32
-    p.box(x0, y0, len(cells) * unit, len(cells) * unit)
+    p.window(8, 54, 183, 178, "#FFFFFF")
+    unit = 178 // len(cells)
+    x0, y0 = 8 + (183 - len(cells) * unit) // 2, 54 + (178 - len(cells) * unit) // 2
     p.c.set_source_rgb(0, 0, 0)
     p.c.set_antialias(cairo.ANTIALIAS_NONE)
     for r, row in enumerate(cells):
@@ -123,14 +79,16 @@ def setup(name, password, address, note="", t=0):
                 p.c.rectangle(x0 + c * unit, y0 + r * unit, unit, unit)
     p.c.fill()
     p.c.set_antialias(cairo.ANTIALIAS_DEFAULT)
-    p.put(23, 2, "1 SCAN TO JOIN")
-    p.put(25, 3, fit(name, 15), MID, "text")
-    p.put(25, 4, password)
-    p.put(23, 6, "2 OPEN")
-    p.put(25, 7, address)
-    p.put(23, 9, "3 PICK YOUR WIFI")
-    if note:
-        for i, line in enumerate(_wrap(note, 16, 3)):
-            p.put(23, 10.75 + i, line, FULL, "bold", on(t, 1.2, .6))
-    prompt(p, "WAITING FOR YOUR PHONE", t)
+
+    for y, title in ((58, "1 SCAN TO JOIN"), (120, "2 OPEN"), (182, "3 PICK YOUR WIFI")):
+        p.engrave(201, 312, y, title)
+        p.window(201, y + 12, 111, 38)
+    p.text(256.5, 85, name, 13, QUIET, "label", "middle", room=103)
+    p.text(256.5, 102, password, 17, NAME, align="middle", spacing=.5, room=103)
+    p.text(256.5, 158, address, 21, INFO, align="middle", spacing=.3, room=103)
+    lines = wrap(note, 105, 10.5, "label")
+    for i, line in enumerate(lines):
+        p.text(256.5, 216.5 + (i - (len(lines) - 1) / 2) * 11.5, line, 10.5, TROUBLE, "label", "middle")
+    if not note:
+        p.text(256.5, 218, "ON YOUR PHONE", 13, QUIET, "label", "middle")
     return p.image()

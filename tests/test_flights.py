@@ -6,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from apps.flights import App, feed, fields_near, lookup, planes, screens
+from apps.flights import App, airports_near, feed, lookup, place, planes, screens
 from apps.flights.history import History
+from pibase import ink
 from pibase.settings import Settings
 
 HERE = (42.217, -83.355, 50)
@@ -143,17 +144,36 @@ def test_backup_is_not_asked_twice_in_three_minutes(services, clock):
 def plane(**k):
     return {"hex": "A", "callsign": "KLM611", "reg": "PH-X", "type": "B789", "category": "A5", "military": False,
             "altitude_ft": 38000, "speed_kt": 488, "climb": 0, "heading": 262, "lat": 42, "lon": -83, "miles": 8,
-            "bearing": 318, "age": 2, "trail": [(318, 9), (318, 8)], **k}
+            "bearing": 318, **k}
 
 
-INFO = {"model": "", "owner": "", "airline": "", "from": None, "to": None, "done": None, "togo": None, "seen": 1}
-PANEL = {"clock": "22:41:07", "rx": .1, "next": .5, "net": True, "data": True, "changed": {"miles", "altitude_ft"}}
+INFO = {"model": "", "owner": "", "airline": "", "from": None, "to": None, "done": None, "togo": None}
+ROUTE = {**INFO, "from": {"code": "AMS", "city": "Amsterdam"}, "to": {"code": "ORD", "city": "Chicago"}, "done": .93, "togo": 244}
+DETROIT, NOWHERE = (42.216, -83.355, ()), (None, None, ())
+VALUES, TOP = (201, 70, 312, 232), (147, 9, 311, 45)  # the three windows on the right, and the right of the top one
+
+
+def byte(color):
+    return tuple(round(v * 255) for v in ink.rgb(color))
+
+
+def count(picture, color, area=(0, 0, 320, 240)):
+    """How many pixels are exactly this color."""
+    return {c: n for n, c in picture.crop(area).getcolors(99999)}.get(byte(color), 0)
 
 
 @pytest.mark.parametrize("code", [*planes.TYPES, "ZZZZ", ""])
-def test_every_type_draws(code):
-    for t in (.3, 9):
-        assert screens.contact(plane(type=code), INFO, t, PANEL).size == (320, 240)
+def test_every_type_has_a_name_that_fits(code):
+    shown = screens._model(plane(type=code), INFO, 78)
+    assert shown and "…" not in shown and ink.width(shown, 11, "label", .2) <= 78
+
+
+def test_a_shortened_name_still_makes_sense():
+    def short(code, room=70, model=""):
+        return screens._model(plane(type=code), {**INFO, "model": model}, room)
+    assert short("B789", 147) == "BOEING 787-9" and short("B77W") == "777-300ER"
+    assert short("C68A") == "CITATION" and short("C17") == "C-17"  # not "LATITUDE"
+    assert short("ZZZZ", 80, "Cessna 525B Citation CJ3") == "525B CITATION"
 
 
 @pytest.mark.parametrize("category", ["", "A1", "A7", "B4", "C1"])
@@ -163,26 +183,74 @@ def test_unlisted_types_never_claim_a_size(category):
 
 def test_screens_cope_with_missing_and_odd_values():
     empty = plane(callsign="", reg="", hex="", type="", altitude_ft=None, speed_kt=None, climb=None, heading=None, miles=0, bearing=0)
-    low = plane(altitude_ft=-75, bearing=359.99, heading=-1, callsign="W" * 12)
-    route = {**INFO, "from": {"code": "MMMX", "city": "A" * 60}, "to": {"code": "X", "city": ""}, "done": 1.0, "togo": 0}
-    for p in (empty, low):
-        for info in (INFO, route):
-            screens.contact(p, info, 8, PANEL, [low, empty], "A long warning " * 9)
-            screens.contact(p, info, 0, {**PANEL, "clock": "", "next": None, "net": False, "data": False})
-            screens.contact(p, info, 20, PANEL, [low])
-    screens.scope([empty, low] * 20, 4, fields_near(42.7, -83), PANEL, "", 3, "w" * 99)
-    screens.scope([], 4, (), PANEL)
-    screens.quiet(3, PANEL, "x" * 99, [("W" * 12, "22:41")] * 20)
-    screens.quiet(3, {**PANEL, "clock": ""}, "x")
-    screens.fault(3, PANEL, "T" * 60, "words " * 60, [("LABEL", "V" * 60)] * 4, "10.0.0.1")
-    for bearing in range(0, 360, 15):
-        screens.scope([plane(bearing=bearing, miles=40)], 1, (), PANEL, "A", 3)
+    odd = plane(altitude_ft=-75, bearing=359.99, heading=-1, callsign="W" * 12, miles=56, type="", military=True)
+    route = {**INFO, "from": {"code": "MMMX", "city": ""}, "to": {"code": "WWWW", "city": ""}, "done": 1.0, "togo": 12345}
+    owned = {**INFO, "owner": "THE LONGEST COMPANY NAME IN THE WORLD " * 3, "model": "Some Very Long Model Name " * 3}
+    for here in (DETROIT, NOWHERE, (0, 0, (("WWWW", 90, 30),)), (89.9, 179.9, ())):
+        for p in (empty, odd):
+            for info in (INFO, route, {**route, "done": 0, "togo": None}, {**route, "done": None}, owned):
+                assert screens.tracking(here, p, info, [odd, empty] * 12, "NO DATA").size == (320, 240)
+        screens.clear(here)
+        screens.clear(here, "W" * 12, "22:41")
+        screens.notice(here, "T" * 60, "words " * 60, "V" * 60)
+        for wait in (None, 0, 24, 3600):
+            screens.no_data(here, wait)
 
 
-def test_airports_near():
-    codes = [c for c, _, _ in fields_near(42.7, -83.0)]
-    assert "DTW" in codes and len(codes) <= 4
-    assert fields_near(0, -150) == []
+def test_words_never_leave_their_windows():
+    """The panel between the windows stays bare, whatever goes in them."""
+    wide = {**INFO, "from": {"code": "WWWW", "city": ""}, "to": {"code": "WWWW", "city": ""}, "done": .5, "togo": 12345}
+    crowd = [plane(bearing=b, miles=m) for b in range(0, 360, 20) for m in (1, 20, 37)]
+    calm = screens.clear(DETROIT)
+    for picture in (screens.tracking(DETROIT, plane(callsign="W" * 12, altitude_ft=99999, miles=56.7, speed_kt=9999), wide, crowd, "NO DATA"),
+                    screens.notice(DETROIT, "W" * 40, "W" * 90, "W" * 90)):
+        for gap in ((0, 0, 320, 7), (0, 47, 320, 53), (0, 0, 7, 240), (313, 0, 320, 240), (192, 47, 200, 240), (0, 233, 320, 240)):
+            assert picture.crop(gap).tobytes() == calm.crop(gap).tobytes()
+
+
+def test_green_only_means_live():
+    live = screens.tracking(DETROIT, plane(), ROUTE, [plane(bearing=90)])
+    old = screens.tracking(DETROIT, plane(), ROUTE, [plane(bearing=90)], "NO DATA")
+    assert count(live, ink.LIVE, VALUES) > 200 and count(live, ink.TROUBLE) == 0
+    assert count(old, ink.LIVE) == 0 and count(old, ink.TROUBLE, TOP) > 5
+    assert count(screens.clear(DETROIT, "KLM611", "21:58"), ink.TROUBLE) == 0
+    assert count(screens.no_data(DETROIT, 24), ink.TROUBLE) > 200
+
+
+def test_planes_go_in_the_right_place():
+    for bearing, (dx, dy) in ((0, (0, -1)), (90, (1, 0)), (180, (0, 1)), (270, (-1, 0))):
+        x, y = screens.spot(plane(bearing=bearing, miles=20))
+        assert (x - 99.5, y - 142.5) == pytest.approx((dx * 36, dy * 36), abs=.01)
+    x, y = screens.spot(plane(bearing=90, miles=56))  # farther than the map reaches
+    assert (x, y) == pytest.approx((99.5 + 72, 142.5))
+
+
+def test_the_map_is_of_the_right_place():
+    detroit = screens.clear(DETROIT)
+
+    def wet(lat, lon):
+        x, y = 99.5 + (lon + 83.355) * 69.094 * .7407 * 1.8, 142.5 - (lat - 42.216) * 69.094 * 1.8
+        return detroit.getpixel((round(x), round(y))) == byte(screens.WATER)
+    assert wet(41.9, -83.1) and wet(42.45, -82.7)            # Lake Erie, Lake St. Clair
+    assert not wet(42.28, -83.74) and not wet(42.33, -83.2)  # Ann Arbor, Dearborn
+    assert count(screens.clear(NOWHERE), screens.WATER) == 0
+
+
+def test_where_the_map_was_cut_is_not_drawn_as_a_shore():
+    """The map data stops at 43.25 north, in the middle of Lake Huron."""
+    p = ink.Pen()
+    screens._map(p, 43.2, -82.2)
+    row = round(142.5 - (43.2495 - 43.2) * 69.094 * 1.8)
+    assert count(p.image(), screens.WATER) > 500
+    assert count(p.image(), screens.SHORE, (70, row - 1, 120, row + 2)) == 0
+
+
+def test_places_without_a_map_get_airports():
+    assert place(42.7, -83.0)[2] == () and place(None, None) == NOWHERE
+    chicago = place(41.88, -87.63)
+    assert "ORD" in [code for code, _, _ in chicago[2]] and len(chicago[2]) <= 4
+    assert all(miles < screens.REACH for _, _, miles in chicago[2])
+    assert airports_near(0, -150) == ()
 
 
 @pytest.fixture
@@ -197,55 +265,54 @@ def app(tmp_path):
 
 def test_app_from_nothing_to_a_plane_to_trouble(app, services, monkeypatch):
     seen = []
-    for name in ("contact", "scope", "quiet", "fault"):
+    for name in ("tracking", "clear", "notice", "no_data"):
         real = getattr(screens, name)
-        monkeypatch.setattr(screens, name, lambda *a, _n=name, _r=real, **k: seen.append((_n, a)) or _r(*a, **k))
+        monkeypatch.setattr(screens, name, lambda *a, _n=name, _r=real: seen.append((_n, a)) or _r(*a))
 
     def show(online=True):
-        app.draw(datetime.now(), online)
+        assert app.draw(datetime.now(), online).size == (320, 240)
         return seen[-1]
-    assert show()[0] == "fault" and show()[1][2] == "NO LOCATION"
+    assert show()[0] == "notice" and show()[1][1] == "NO LOCATION"
     app.core.settings.update({"lat": 42.217, "lon": -83.355})
-    assert show(online=False)[1][2] == "NO WIFI"
-    assert show()[0] == "quiet"
+    assert show(online=False)[1][1] == "NO WIFI"
+    assert show()[1][1:4] == ("WAITING", "SETTINGS PAGE", "192.168.1.42")
     app._update(42.217, -83.355, 50)
-    assert show()[0] == "scope"
-    app._showing = (*app._showing[:2], time.monotonic() - 10)
-    assert show()[0] == "contact"
+    assert show()[0] == "tracking" and show()[1][1]["callsign"] == "DAL1234" and show()[1][4] == ""
     assert app.status(True)["ok"] and app.status(True)["lastPlane"] == "DAL1234"
     services.mode = services.backup_mode = "limit"
     app._update(42.217, -83.355, 50)
-    assert show()[0] == "contact" and "429" in show()[1][5]  # still up, with a warning
+    assert show()[0] == "tracking" and show()[1][4] == "NO DATA"  # still up, marked as old
+    assert show(online=False)[1][4] == "NO WIFI"
     app._seen_at -= 100
-    assert show()[0] == "fault" and "429" in show()[1][3]
+    app._asked = (time.monotonic(), 24)
+    assert show()[0] == "no_data" and show()[1][1] in (23, 24)
+    assert "429" in app.status(True)["error"]
     services.mode, services.planes = "ok", []
     app._update(42.217, -83.355, 50)
-    assert show()[0] == "quiet"
-    assert seen[-1][1][3][0][0] == "DAL1234"
+    assert show()[0] == "clear" and show()[1][1] == "DAL1234"
 
 
-def test_the_same_plane_keeps_its_place_in_the_cycle(app):
+def test_nothing_moves_until_the_data_does(app, services):
+    app.core.settings.update({"lat": 42.217, "lon": -83.355})
     app._update(42.217, -83.355, 50)
-    since = app._showing[2]
+    first = app.draw(datetime(2026, 1, 1, 12, 0, 0), True)
+    assert app.draw(datetime(2026, 1, 1, 12, 3, 9), True) is first  # the same picture, not even drawn again
+    services.planes[0]["alt_baro"] += 1000
     app._update(42.217, -83.355, 50)
-    assert app._showing[2] == since and len(app._trails["A4B1C2"]) == 2
+    assert app.draw(datetime(2026, 1, 1, 12, 3, 10), True).tobytes() != first.tobytes()
 
 
-def test_motion_is_small():
-    """Once a screen has settled, only little things may move: no spinning, no sweeping."""
-    from PIL import ImageChops
-    calm = {**PANEL, "rx": 5, "changed": ()}
-    route = {**INFO, "from": {"code": "AMS", "city": "Amsterdam"}, "to": {"code": "ORD", "city": "Chicago"}, "done": .9, "togo": 244}
-    for show in (lambda t: screens.contact(plane(climb=900), route, t, calm), lambda t: screens.quiet(t, calm, "SKY CLEAR"),
-                 lambda t: screens.scope([plane(), plane(hex="B", bearing=90)], t, (), calm, "A", t)):
-        frames = [show(5 + i / 8) for i in range(40)]
-        for a, b in zip(frames, frames[1:], strict=False):
-            changed = sum(ImageChops.difference(a, b).convert("L").point(lambda v: v > 8 and 255).histogram()[255:])
-            assert changed < 320 * 240 * .02
+def test_the_map_is_drawn_once(app, monkeypatch):
+    drawn, real = [], screens._map
+    monkeypatch.setattr(screens, "_map", lambda *a: drawn.append(1) or real(*a))
+    screens._blank.cache_clear()
+    here = place(42.217, -83.355)
+    for name in "ABCDEF":
+        screens.clear(here, name)
+    assert len(drawn) == 1
 
 
 def test_letters_the_font_lacks_still_print():
-    from pibase.ink import Pen
-    p = Pen()
-    p.put(0, 0, "Ștefan Łódź 東京 🛩")
-    assert p.image().getbbox()
+    p = ink.Pen()
+    assert p.text(10, 100, "Ștefan Łódź 東京 🛩", 20) > 50
+    assert ink.fit("A" * 99, 50, 20).endswith("…") and ink.width(ink.fit("A" * 99, 50, 20), 20) <= 50

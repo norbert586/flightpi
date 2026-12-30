@@ -235,5 +235,6 @@ def test_wifi_code_can_be_scanned():
 
 
 def test_shared_screens_fit():
-    for picture in (draw.pin("0000", "x"), draw.message("A title that is much too long for this", "words " * 60), draw.starting([("X" * 50, "Y" * 50)] * 30, 9)):
+    for picture in (draw.pin("0000", "x"), draw.message("A title that is much too long for this", "words " * 60, True),
+                    draw.message("", ""), draw.starting([("X" * 50, "Y" * 50)] * 30), draw.setup("N" * 32, "p" * 63, "10.42.0.1", "words " * 60)):
         assert picture.size == (320, 240)

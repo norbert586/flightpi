@@ -1,14 +1,8 @@
-This package was debianized by Anton Zinoviev <zinoviev@debian.ort>.
+Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with reserved font name "Saira".
 
-It was downloaded from http://terminus-font.sourceforge.net/
-
-Terminus Font is licensed under the SIL Open Font License, Version 1.1.
-
-Copyright (c) 2010-2014 Dimitar Toshkov Zhekov,
-with Reserved Font Name "Terminus Font".
-
-To avoid name conflicts with other products named "Terminus", the
-archive should be distributed as "Terminus Font", not "Terminus".
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
@@ -97,30 +91,3 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
-
-=================================================================
-
-The fonts from the package xfonts-terminus-oblique are automatically
-generated from the fonts in xfonts-terminus using the script
-bdfslant.pl.  This script has the following copyright:
-
-Copyright (C) 1994-95 Cronyx Ltd, author: Serge Vakulenko, <vak@cronyx.ru>
-Changes Copyright (C) 1995-1997 by Andrey A. Chernov, Moscow, Russia.
-Changes (C) 2000 by Serge Winitzki
-
-This software may be used, modified, copied, distributed, and sold,
-in both source and binary form provided that the above copyright
-and these terms are retained. Under no circumstances is the author
-responsible for the proper functioning of this software, nor does
-the author assume any responsibility for damages incurred with its use.
-
-=================================================================
-
-The source package includes the bdftopsf.pl and ucstoany.pl utilities.
-These are not used in order to build the binary Debian packages.  They
-are distributed under the GNU General Public License version 2.0 or
-(at your choice) any later version.  You should have received a copy
-of the GNU General Public License with your Debian GNU/Linux system,
-in /usr/share/common-licenses/GPL.  If not, write to the Free Software
-Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301
-USA

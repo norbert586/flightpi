@@ -5,10 +5,10 @@ Read this first if you're picking the project up in a new session.
 ## Where things stand
 
 - `flightpi-v2` is the working branch. `main` is the first version; don't change it without being asked.
-- The software is built and tested on a stand-in computer: 208 tests plus a full run-through. See `README.md`
-  for the layout and how to run it with a pretend screen.
-- **It has never run on the real Pi.** Nothing about the real screen, WiFi or live flight data is proven yet.
-- The screens now in the code (amber, terminal style) are **being replaced**. The new design is in `design/`.
+- See `README.md` for the layout and how to run it with a pretend screen.
+- The version with the old amber screens (`6dadba9`) runs on the real Pi with live flight data and WiFi.
+  Not proven there yet: the picture on the screen, the PIN, the setup hotspot, and starting after a restart.
+- The new screens (the **panel** design) are on `flightpi-v2`. The Pi gets them when the owner presses Update.
 
 ## Next steps, in order
 
@@ -17,15 +17,13 @@ Each step ends with the owner saying yes before the next one starts.
 1. **Done, 2026-12-30: reach the Pi over SSH.** `ssh flightpi` from the owner's PC logs in with a key, no password.
    The user and the Pi's name are both `airpi`. The Pi is on the owner's new WiFi and the first version is running.
    `deploy/wifi-card.ps1` did this through the memory card.
-2. **Look before changing anything:** OS version, free space, what's running, and that the owner has a
-   finished backup of the card.
-   Also check `~/flight-display` and `~/flightpi` for changes that were never pushed.
-3. **Install:** `curl -fsSL https://raw.githubusercontent.com/norbert586/flightpi/flightpi-v2/install.sh | sudo bash`
-   Then check the service, the log (`journalctl -u flightpi`), the settings page, and ask what the screen shows.
-   `sudo` will probably ask the owner for the Pi's password. The installer copies the location from the first version,
-   which is the owner's old home, so have them set the new one on the settings page.
-4. **Build the new design** the owner picked (below) into `apps/flights/screens.py`, `pibase/ink.py` and
-   `pibase/draw.py`. Show real output, then update the Pi with the Update button to prove that path works.
+2. **Done, 2026-12-29: look before changing anything.** Debian 13, 25 GB free, a finished backup of the card on the
+   owner's PC. Don't drop the git stash in `~/flightpi` on the Pi: it has the only copy on the Pi of about 33,000 flights
+   from December 2025 to March 2026 that the live log is missing.
+3. **Done, 2026-12-29: install.** `sudo` doesn't ask for a password. Still open: the owner hasn't said what the screen
+   shows, and the location is still their old home until they set the new one on the settings page.
+4. **Build the new design:** built, tested and on `flightpi-v2`. Left to do: update the Pi with the Update button to
+   prove that path works, then ask the owner what the screen shows.
 5. **Features:** the owner has a list. Sort it into small batches.
    It has to work on any WiFi, wherever the owner lives. Prove the setup hotspot on the real Pi first.
 6. **Prove it:** three days running, 20 plug pulls.
@@ -66,16 +64,15 @@ What the owner asked for, in short:
 | Trouble | `#F0A53C` | `#F0A53C` |
 
 Type: Saira Condensed (names and values) and Saira Semi Condensed (labels), both under the Open Font License.
-They need to be added to the project; Terminus goes when the old screens go.
+They're in `pibase/fonts/`.
 
-Map: `design/detroit-map-lines.json` has shoreline, rivers, border and roads for the Detroit region as longitude
+Map: `apps/flights/map.json` has shoreline, rivers, border and roads for the Detroit region as longitude
 and latitude. Shoreline, rivers and border come from GSHHG (LGPL); roads from Natural Earth (public domain). Credit both.
-The Pi should draw the map once for its own location and keep it, not redraw it every frame.
+The Pi draws the map once for its own location and keeps it.
 
 ## Good to know
 
 - The settings page only answers on the home network. Changes need the PIN shown on the screen.
 - adsb.fi allows one request a second and personal use only; errors count against you. adsb.lol is the backup, 500 a day.
-- The real adsb.fi reply has never been seen by this code. If no planes show up, check that first.
 - The old code on `main` contains an exact location in public. The owner knows; removing it means rewriting history,
   so ask first.
