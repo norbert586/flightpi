@@ -14,14 +14,16 @@ Read this first if you're picking the project up in a new session.
 
 Each step ends with the owner saying yes before the next one starts.
 
-1. **Reach the Pi over SSH** from the owner's PC. The user and the Pi's name are both `airpi`. The owner has moved,
-   so the Pi doesn't know the current WiFi. `deploy/wifi-card.ps1` adds that WiFi and a login key through the memory
-   card; it passed on an emulated computer, not yet on the real Pi. Check `ssh flightpi` works without a password
-   prompt before anything else.
+1. **Done, 2026-12-30: reach the Pi over SSH.** `ssh flightpi` from the owner's PC logs in with a key, no password.
+   The user and the Pi's name are both `airpi`. The Pi is on the owner's new WiFi and the first version is running.
+   `deploy/wifi-card.ps1` did this through the memory card.
 2. **Look before changing anything:** OS version, free space, what's running, and that the owner has a
    finished backup of the card.
+   Also check `~/flight-display` and `~/flightpi` for changes that were never pushed.
 3. **Install:** `curl -fsSL https://raw.githubusercontent.com/norbert586/flightpi/flightpi-v2/install.sh | sudo bash`
    Then check the service, the log (`journalctl -u flightpi`), the settings page, and ask what the screen shows.
+   `sudo` will probably ask the owner for the Pi's password. The installer copies the location from the first version,
+   which is the owner's old home, so have them set the new one on the settings page.
 4. **Build the new design** the owner picked (below) into `apps/flights/screens.py`, `pibase/ink.py` and
    `pibase/draw.py`. Show real output, then update the Pi with the Update button to prove that path works.
 5. **Features:** the owner has a list. Sort it into small batches.
