@@ -19,6 +19,8 @@ by itself from then on. Running it again is safe and repairs a broken install.
 - **Settings:** open the address shown on the screen from a phone on the same WiFi. Changing anything
   asks for a PIN, which appears on the screen.
 - **No WiFi:** after a minute it makes its own hotspot and shows a code to scan.
+- **New WiFi and no way in:** put the Pi's memory card in a Windows PC and run `deploy/wifi-card.ps1`. It adds the WiFi
+  and an SSH login key, which the Pi picks up the next time it starts.
 - **Updates:** tap Update on the Tools page. A version that keeps crashing is undone automatically.
 - **Something's wrong:** get the debug report from the Tools page.
 
